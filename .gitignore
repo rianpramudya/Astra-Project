@@ -1,0 +1,16 @@
+# Python
+__pycache__/
+*.pyc
+venv/
+.env
+
+# Node.js
+node_modules/
+npm-debug.log
+
+# Operating System Files
+.DS_Store
+
+# Build Outputs (Frontend)
+/frontend/dist
+/frontend/.svelte-kit
