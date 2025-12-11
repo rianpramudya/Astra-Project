@@ -116,9 +116,18 @@ class Box(Base):
     code = Column(String(80), unique=True, nullable=False, index=True) 
     name = Column(String(100), nullable=True)
     type = Column(String(40), default="carton") # Misalnya: carton, pallet, wooden_crate
+    
+    # Inner Dimensions (Sudah ada)
     inner_length = Column(Float, nullable=False)
     inner_width = Column(Float, nullable=False)
     inner_height = Column(Float, nullable=False)
+    
+    # --- TAMBAHAN BARU (Outer Dimensions) ---
+    outer_length = Column(Float, default=0.0) 
+    outer_width = Column(Float, default=0.0)
+    outer_height = Column(Float, default=0.0)
+    # ----------------------------------------
+
     max_weight = Column(Float, nullable=True) 
     status = Column(String(50), default="available") 
     meta_data = Column(JSONB, default={}) 
