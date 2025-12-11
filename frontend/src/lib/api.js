@@ -48,6 +48,12 @@ export const api = {
   // --- CONTAINERS ---
   getContainers: () => jsonFetch('/containers/'),
   
+  // --- SHIPPING BOXES (BARU) ---
+  getBoxes: () => jsonFetch('/boxes/'),
+  createBox: (boxData) => jsonFetch('/boxes/', 'POST', boxData),
+  updateBox: (boxId, boxData) => jsonFetch(`/boxes/${boxId}`, 'PUT', boxData),
+  deleteBox: (boxId) => jsonFetch(`/boxes/${boxId}`, 'DELETE'),
+
   // --- SIMULATION ---
   runSimulation: (containerId, assetIds) => jsonFetch('/simulation/fit', 'POST', {
     container_id: containerId,

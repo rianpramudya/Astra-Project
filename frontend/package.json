@@ -18,6 +18,8 @@
   },
   "dependencies": {
     "lucide-svelte": "^0.559.0",
-    "three": "^0.181.2"
+    "svelte-hero-icons": "^5.2.0",
+    "three": "^0.181.2",
+    "uuid-js": "^0.7.5"
   }
 }

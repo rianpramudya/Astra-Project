@@ -108,6 +108,24 @@ class Container(Base):
     status = Column(String(50), default="empty") 
     created_at = Column(DateTime(timezone=True), default=func.now())
 
+# ================= BOX / PACKAGING MASTER (BARU) ===================
+class Box(Base):
+    """Model untuk master data Shipping Box atau Packaging"""
+    __tablename__ = "boxes"
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=func.gen_random_uuid())
+    code = Column(String(80), unique=True, nullable=False, index=True) 
+    name = Column(String(100), nullable=True)
+    type = Column(String(40), default="carton") # Misalnya: carton, pallet, wooden_crate
+    inner_length = Column(Float, nullable=False)
+    inner_width = Column(Float, nullable=False)
+    inner_height = Column(Float, nullable=False)
+    max_weight = Column(Float, nullable=True) 
+    status = Column(String(50), default="available") 
+    meta_data = Column(JSONB, default={}) 
+    owner_id = Column(PG_UUID(as_uuid=True), ForeignKey("users.id"), nullable=True) 
+    created_at = Column(DateTime(timezone=True), default=func.now())
+    updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now())
+
 class Segment(Base):
     """Tabel Segmen A-H untuk Visualisasi 3D"""
     __tablename__ = "segments"
