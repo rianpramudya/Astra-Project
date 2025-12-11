@@ -1,5 +1,4 @@
 <script>
-  // PERBAIKAN 1: Pastikan import slide ada di sini
   import { slide } from 'svelte/transition';
   import { createEventDispatcher } from 'svelte';
   
@@ -11,7 +10,6 @@
 
   const dispatch = createEventDispatcher();
   
-  // PERBAIKAN 2: Hapus '= null' agar tipe datanya fleksibel (bukan 'never')
   export let currentUser; 
   export let currentActivePage = 'dashboard';
 
@@ -21,40 +19,46 @@
       title: 'Master Data',
       icon: Database,
       submenu: [
-        { name: 'Parts Database', path: 'master-part' },
-        { name: 'Shipping Boxes', path: 'master-box' },
-        { name: 'Segments Config', path: 'master-segment' },
-        { name: 'Containers Types', path: 'master-container' },
-        { name: 'Picking Lines', path: 'master-picking' },
-        { name: 'Packing Lines', path: 'master-packing' }
+        // MASTER DATA: Mengikuti nama rute di App.svelte
+        { name: 'Parts Database', path: 'part-database' },       // File: PartDatabase.svelte
+        { name: 'Shipping Boxes', path: 'shipping-boxes' },       // File: ShippingBoxes.svelte
+        { name: 'Segments Config', path: 'segmen-config' },       // File: SegmenConfig.svelte
+        { name: 'Containers Types', path: 'container-types' },   // File: ContainersTypes.svelte
+        { name: 'Picking Lines', path: 'picking-lines' },         // File: PickingLines.svelte
+        { name: 'Packing Lines', path: 'packing-lines' }          // File: PackingLines.svelte
       ]
     },
-    { title: '3D Simulation', icon: Cuboid, path: 'simulation-main' },
+    // ROOT ROUTES: Mengikuti nama rute di App.svelte
+    { title: '3D Simulation', icon: Cuboid, path: 'simulation-main' }, // File: 3DSimulations.svelte
     { title: 'Shipment Header', icon: FileText, path: 'header' },
+
     {
       title: 'History Logs',
       icon: ClipboardList,
       submenu: [
-        { name: 'Simulation Runs', path: 'history-simulation' },
-        { name: 'Item Mappings', path: 'history-mapping' },
-        { name: 'Picking Instructions', path: 'history-picking' },
-        { name: 'Packing Instructions', path: 'history-packing' }
+        // HISTORY LOGS: Mengikuti nama rute di App.svelte
+        { name: 'Simulation Runs', path: 'simulation-runs' },     // File: SimulationsRuns.svelte
+        { name: 'Item Mappings', path: 'item-mappings' },         // File: ItemMappings.svelte
+        { name: 'Picking Instructions', path: 'picking-instruction' }, // File: PickingInstruction.svelte
+        { name: 'Packing Instructions', path: 'packing-instruction' }  // File: PackingInstruction.svelte
       ]
     },
     {
       title: 'Yellow Line Monitor',
       icon: Map,
       submenu: [
-        { name: 'Picking Status', path: 'yellow-picking' },
-        { name: 'Packing Status', path: 'yellow-packing' }
+        // YELLOW LINE: Mengikuti nama rute di App.svelte
+        { name: 'Picking Status', path: 'picking-status' },       // File: PickingStatus.svelte
+        { name: 'Packing Status', path: 'packing-status' }        // File: PackingStatus.svelte
       ]
     },
     {
       title: 'Live Containers',
       icon: Truck,
       submenu: [
-        { name: '3D Views & Tracking', path: 'container-3d' },
-        { name: 'Container List', path: 'container-list' }
+        // LIVE CONTAINERS: Mengikuti nama rute di App.svelte
+        { name: '3D Views & Tracking', path: '3d-views-tracking' }, // File: 3DViews&Tracking.svelte
+        { name: 'Container List', path: 'container-list' }          // File: ContainerList.svelte
       ]
     }
   ];

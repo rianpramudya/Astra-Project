@@ -77,13 +77,14 @@ class Asset(Base):
     weight = Column(Float, default=0.0) 
     length = Column(Float, default=0.0) 
     width = Column(Float, default=0.0)  
-    height = Column(Float, default=0.0) 
+    height = Column(Float, default=0.0)
+    meta_data = Column(JSONB, default={}) # Menyimpan Commodity, P1, P2, MU, PackingLine, dll
     category_id = Column(PG_UUID(as_uuid=True), ForeignKey("asset_categories.id"), nullable=True)
     owner_id = Column(PG_UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
     status = Column(Enum(AssetStatus), default=AssetStatus.registered)
     current_location_id = Column(PG_UUID(as_uuid=True), ForeignKey("locations.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=func.now())
-    updated_at = Column(DateTime(timezone=True), default=func.now())
+    updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now())
 
 class AssetIdentifier(Base):
     __tablename__ = "asset_identifiers"

@@ -1,3 +1,5 @@
+# /Users/rianpramudyaamanda/Documents/ComputingProject/astraProject/frontend/src/App.svelte
+
 <script>
   import { onMount } from 'svelte';
   import { api } from './lib/api';
@@ -5,42 +7,42 @@
   // --- COMPONENTS ---
   import Sidebar from './components/Sidebar.svelte';
   
-  // --- ROUTES (Sesuai Gambar Explorer VS Code Anda) ---
-  
-  // 1. Root Routes
-  import Login from './routes/login.svelte'; // Huruf kecil 'l' sesuai gambar
+  // --- UTILS ---
+  import { fly } from 'svelte/transition';
+  import { cubicOut } from 'svelte/easing';
+  import { Calendar, User, Cuboid } from 'lucide-svelte';
+
+  // --- 1. ROOT ROUTES ---
+  import Login from './routes/login.svelte'; 
   import Dashboard from './routes/Dashboard.svelte';
   import ShipmentHeader from './routes/ShipmentHeader.svelte';
   
   // File dengan angka didepan harus pakai alias
   import Simulation3D from './routes/3DSimulations.svelte'; 
 
-  // 2. Master Data (Folder MasterData)
-  import PartDatabase from './routes/MasterData/PartDatabase.svelte';
+  // --- 2. MASTER DATA (Folder MasterData) ---
+  // PASTIKAN PartDatabase SUDAH BENAR DI-IMPORT:
+  import PartDatabase from './routes/MasterData/PartDatabase.svelte'; 
   import ShippingBoxes from './routes/MasterData/ShippingBoxes.svelte';
   import SegmenConfig from './routes/MasterData/SegmenConfig.svelte';
   import ContainerTypes from './routes/MasterData/ContainersTypes.svelte';
   import PickingLines from './routes/MasterData/PickingLines.svelte';
   import PackingLines from './routes/MasterData/PackingLines.svelte';
 
-  // 3. History Logs (Folder HistoryLogs)
+  // --- 3. HISTORY LOGS (Folder HistoryLogs) ---
   import SimulationsRuns from './routes/HistoryLogs/SimulationsRuns.svelte';
   import ItemMappings from './routes/HistoryLogs/ItemMappings.svelte';
   import PickingInstruction from './routes/HistoryLogs/PickingInstruction.svelte';
   import PackingInstruction from './routes/HistoryLogs/PackingInstruction.svelte';
 
-  // 4. Live Containers (Folder LiveContainers)
+  // --- 4. LIVE CONTAINERS (Folder LiveContainers) ---
   import ContainerList from './routes/LiveContainers/ContainerList.svelte';
-  import ViewsTracking3D from './routes/LiveContainers/3DViews&Tracking.svelte'; // File dengan simbol '&'
+  // File dengan simbol '&'
+  import ViewsTracking3D from './routes/LiveContainers/3DViews&Tracking.svelte'; 
 
-  // 5. Yellow Line (Folder YellowLineMonitoring)
+  // --- 5. YELLOW LINE (Folder YellowLineMonitoring) ---
   import PickingStatus from './routes/YellowLineMonitoring/PickingStatus.svelte';
   import PackingStatus from './routes/YellowLineMonitoring/PackingStatus.svelte';
-
-  // --- ICONS & ANIMATION ---
-  import { Calendar, User, Cuboid } from 'lucide-svelte';
-  import { fly } from 'svelte/transition';
-  import { cubicOut } from 'svelte/easing';
 
   // --- STATE ---
   let isLoggedIn = false;
@@ -53,6 +55,8 @@
     if (savedUser) {
         currentUser = JSON.parse(savedUser);
         isLoggedIn = true;
+        // Jika user sudah login, defaultkan ke 'part-database' untuk pengujian
+        // activePage = 'part-database';
     }
   });
 
@@ -62,13 +66,14 @@
     isLoading = true;
     try {
       const user = await api.login(email, password);
-      setTimeout(() => {
-        currentUser = user;
-        localStorage.setItem('user', JSON.stringify(user));
-        isLoggedIn = true;
-      }, 500);
+      // Simulasi delay login
+      await new Promise(resolve => setTimeout(resolve, 500));
+      
+      currentUser = user;
+      localStorage.setItem('user', JSON.stringify(user));
+      isLoggedIn = true;
     } catch (e) {
-      alert("Login Failed: " + e.message);
+      alert("Login Failed: " + (e.message || "Unknown error"));
     } finally {
         isLoading = false;
     }
@@ -89,10 +94,18 @@
 <style>
   :global(body) { background-color: #050505; }
   .glass-card-premium {
+    /* Style tetap seperti sebelumnya */
     background: rgba(20, 20, 25, 0.6);
     backdrop-filter: blur(24px);
     border: 1px solid rgba(255, 255, 255, 0.08);
     box-shadow: 0 30px 60px -12px rgba(0, 0, 0, 0.5);
+  }
+  .custom-scrollbar::-webkit-scrollbar {
+    width: 6px;
+  }
+  .custom-scrollbar::-webkit-scrollbar-thumb {
+    background: #444; 
+    border-radius: 3px;
   }
 </style>
 
@@ -145,29 +158,50 @@
           
           <div class="absolute top-0 right-0 w-96 h-96 bg-blue-500/5 blur-[120px] rounded-full pointer-events-none"></div>
 
-          {#if activePage === 'dashboard'} <Dashboard />
+          {#if activePage === 'dashboard'} 
+            <Dashboard />
 
-          {:else if activePage === 'part-database'} <PartDatabase />
-          {:else if activePage === 'shipping-boxes'} <ShippingBoxes />
-          {:else if activePage === 'segmen-config'} <SegmenConfig />
-          {:else if activePage === 'container-types'} <ContainerTypes />
-          {:else if activePage === 'picking-lines'} <PickingLines />
-          {:else if activePage === 'packing-lines'} <PackingLines />
+          {:else if activePage === 'part-database'} 
+            <PartDatabase />
+            
+          {:else if activePage === 'shipping-boxes'} 
+            <ShippingBoxes />
+            
+          {:else if activePage === 'segmen-config'} 
+            <SegmenConfig />
+            
+          {:else if activePage === 'container-types'} 
+            <ContainerTypes />
+            
+          {:else if activePage === 'picking-lines'} 
+            <PickingLines />
+            
+          {:else if activePage === 'packing-lines'} 
+            <PackingLines />
 
-          {:else if activePage === 'simulation-main'} <Simulation3D />
-          {:else if activePage === 'header'} <ShipmentHeader />
+          {:else if activePage === 'simulation-main'} 
+            <Simulation3D />
+          {:else if activePage === 'header'} 
+            <ShipmentHeader />
 
-          {:else if activePage === 'simulation-runs'} <SimulationsRuns />
-          {:else if activePage === 'item-mappings'} <ItemMappings />
-          {:else if activePage === 'picking-instruction'} <PickingInstruction />
-          {:else if activePage === 'packing-instruction'} <PackingInstruction />
+          {:else if activePage === 'simulation-runs'} 
+            <SimulationsRuns />
+          {:else if activePage === 'item-mappings'} 
+            <ItemMappings />
+          {:else if activePage === 'picking-instruction'} 
+            <PickingInstruction />
+          {:else if activePage === 'packing-instruction'} 
+            <PackingInstruction />
           
-          {:else if activePage === 'container-list'} <ContainerList />
-          {:else if activePage === '3d-views-tracking'} <ViewsTracking3D />
+          {:else if activePage === 'container-list'} 
+            <ContainerList />
+          {:else if activePage === '3d-views-tracking'} 
+            <ViewsTracking3D />
 
-          {:else if activePage === 'picking-status'} <PickingStatus />
-          {:else if activePage === 'packing-status'} <PackingStatus />
-
+          {:else if activePage === 'picking-status'} 
+            <PickingStatus />
+          {:else if activePage === 'packing-status'} 
+            <PackingStatus />
           {:else}
             <div class="flex flex-col items-center justify-center h-[500px] text-gray-500 relative z-10">
               <div class="p-10 bg-white/5 rounded-[3rem] mb-8 border border-white/5 relative overflow-hidden">

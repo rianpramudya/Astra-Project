@@ -4,7 +4,8 @@ import { API_BASE } from './config';
 async function jsonFetch(endpoint, method = 'GET', body = null) {
   const options = {
     method,
-    headers: { 'Content-Type': 'application/json' }
+    // Pastikan header Content-Type selalu ada untuk POST/PUT
+    headers: { 'Content-Type': 'application/json' } 
   };
   if (body) options.body = JSON.stringify(body);
 
@@ -13,9 +14,17 @@ async function jsonFetch(endpoint, method = 'GET', body = null) {
   
   // Jika response bukan 200 OK, lempar error
   if (!res.ok) {
+    // Mencoba mengambil detail error dari body response
     const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.detail || `API Error: ${res.statusText}`);
+    // Fast API biasanya mengirimkan error dalam bentuk { detail: "..." }
+    throw new Error(errorData.detail || `API Error: ${res.status} ${res.statusText}`);
   }
+  
+  // Menangani kasus jika response body kosong (misalnya DELETE)
+  if (res.status === 204 || res.status === 202) {
+      return null;
+  }
+  
   return res.json();
 }
 
@@ -23,8 +32,20 @@ export const api = {
   // --- AUTH (Login) ---
   login: (email, password) => jsonFetch('/auth/login', 'POST', { email, password }),
 
-  // --- ASSETS & CONTAINERS ---
+  // --- ASSETS (PART DATABASE) ---
   getAssets: () => jsonFetch('/assets/'),
+  
+  // [TAMBAHAN] CREATE Asset/Part
+  createAsset: (assetData) => jsonFetch('/assets/', 'POST', assetData),
+  
+  // [TAMBAHAN] UPDATE Asset/Part
+  updateAsset: (assetId, assetData) => jsonFetch(`/assets/${assetId}`, 'PUT', assetData),
+  
+  // [TAMBAHAN] DELETE Asset/Part
+  deleteAsset: (assetId) => jsonFetch(`/assets/${assetId}`, 'DELETE'),
+  
+
+  // --- CONTAINERS ---
   getContainers: () => jsonFetch('/containers/'),
   
   // --- SIMULATION ---
