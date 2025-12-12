@@ -54,6 +54,12 @@ export const api = {
   updateBox: (boxId, boxData) => jsonFetch(`/boxes/${boxId}`, 'PUT', boxData),
   deleteBox: (boxId) => jsonFetch(`/boxes/${boxId}`, 'DELETE'),
 
+  // --- SEGMENT PATTERNS (BARU) ---
+  getSegmentPatterns: () => jsonFetch('/segment-patterns/'),
+  createSegmentPattern: (data) => jsonFetch('/segment-patterns/', 'POST', data),
+  updateSegmentPattern: (id, data) => jsonFetch(`/segment-patterns/${id}`, 'PUT', data),
+  deleteSegmentPattern: (id) => jsonFetch(`/segment-patterns/${id}`, 'DELETE'),
+
   // --- SIMULATION ---
   runSimulation: (containerId, assetIds) => jsonFetch('/simulation/fit', 'POST', {
     container_id: containerId,

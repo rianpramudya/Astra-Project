@@ -1,5 +1,3 @@
-# /Users/rianpramudyaamanda/Documents/ComputingProject/astraProject/backend/app/models/models.py
-
 from sqlalchemy import Column, String, DateTime, Enum, Integer, Boolean, Float, Text, ForeignKey
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID, JSONB
 from sqlalchemy.sql import func
@@ -132,6 +130,26 @@ class Box(Base):
     status = Column(String(50), default="available") 
     meta_data = Column(JSONB, default={}) 
     owner_id = Column(PG_UUID(as_uuid=True), ForeignKey("users.id"), nullable=True) 
+    created_at = Column(DateTime(timezone=True), default=func.now())
+    updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now())
+
+# ================= SEGMENT PATTERN MASTER (BARU) ===================
+class SegmentPattern(Base):
+    """
+    Master Data untuk Pola Pengisian Segmen (Segment Config).
+    Menyimpan konfigurasi standar pengisian segmen dalam kontainer.
+    Kolom dinamis (Pattern 1 - Pattern 7) disimpan dalam bentuk JSON.
+    """
+    __tablename__ = "segment_patterns"
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=func.gen_random_uuid())
+    name = Column(String(100), nullable=False, unique=True) # Misal: "P1-Standard"
+    
+    # Kita simpan konfigurasi segmen sebagai JSON.
+    # Format: ["P1", "2UL", "MU", "-", "-", "-", "-"] (Array 7 elemen)
+    pattern_config = Column(JSONB, default=[]) 
+    
+    description = Column(Text, nullable=True)
+    is_active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), default=func.now())
     updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now())
 
