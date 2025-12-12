@@ -1,4 +1,3 @@
-/Users/rianpramudyaamanda/Documents/ComputingProject/astraProject/frontend/src/routes/MasterData/ShippingBoxes.svelte
 <script lang="ts">
   import { onMount } from "svelte";
   import { api } from "../../lib/api";
