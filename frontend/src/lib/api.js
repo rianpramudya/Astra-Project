@@ -105,12 +105,13 @@ export const api = {
   getContainersFor3D: () => jsonFetch("/containers"),
   getContainer3DView: (id) => jsonFetch(`/container-3d/${id}`),
 
-  // --- SHIPMENT HEADERS ---
-  getShipmentHeaders: () => jsonFetch("/shipments/"),
-  createShipmentHeader: (data) => jsonFetch("/shipments/", "POST", data),
-  deleteShipmentHeader: (id) => jsonFetch(`/shipments/${id}`, "DELETE"),
+  // --- SHIPMENT HEADERS (UPDATED) ---
+  // The backend prefix is "/shipment-headers", so we must use that here.
+  getShipmentHeaders: () => jsonFetch("/shipment-headers"), 
+  createShipmentHeader: (data) => jsonFetch("/shipment-headers", "POST", data),
+  deleteShipmentHeader: (id) => jsonFetch(`/shipment-headers/${id}`, "DELETE"),
   generateShipmentFromSimulation: (arrangementId) =>
-    jsonFetch(`/shipments/generate/${arrangementId}`, "POST"),
+    jsonFetch(`/shipment-headers/generate/${arrangementId}`, "POST"),
 
   // --- HISTORY LOGS ---
   getSimulationRuns: () => jsonFetch("/simulation-3d/"),

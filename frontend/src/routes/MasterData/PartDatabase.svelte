@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { api } from "../../lib/api";
   import {
-    Plus, Trash2, Box, Search, X, Edit3, Save, Ruler, Weight, Settings, Layers, CheckCircle
+    Plus, Trash2, Box, Edit3, Ruler, Weight, Settings, Layers
   } from "lucide-svelte";
   import { fly } from "svelte/transition";
 
@@ -48,7 +48,6 @@
 
   let form = createEmptyForm();
 
-  // PageHeader handles clock, removed manual logic
   onMount(() => {
     loadData();
   });
@@ -58,7 +57,6 @@
     try {
       const res = await api.getAssets();
       assets = res || [];
-      // Adjust page if out of bounds after reload
       const totalPages = Math.ceil(assets.length / itemsPerPage);
       if (currentPage > totalPages && totalPages > 0) currentPage = totalPages;
       if (currentPage < 1 && totalPages > 0) currentPage = 1;
@@ -75,19 +73,33 @@
   }
 
   async function handleSubmit() {
+    // --- 1. IMPROVEMENT: VALIDASI MANUAL ---
+    // Mencegah pengiriman data jika field wajib kosong
+    if (!form.asset_tag || form.asset_tag.trim() === "") {
+        alert("Part Number (Asset Tag) wajib diisi!");
+        return;
+    }
+    if (!form.name || form.name.trim() === "") {
+        alert("Part Name wajib diisi!");
+        return;
+    }
+
     isSaving = true;
     try {
       const payload = {
         asset_tag: form.asset_tag,
         name: form.name,
         sku: form.sku || form.asset_tag,
-        weight: Number(form.weight) || 0,
-        length: Number(form.length) || 0,
-        width: Number(form.width) || 0,
-        height: Number(form.height) || 0,
-        description: form.description,
+        // Pastikan konversi angka aman (handle null/string kosong)
+        weight: form.weight ? Number(form.weight) : 0,
+        length: form.length ? Number(form.length) : 0,
+        width: form.width ? Number(form.width) : 0,
+        height: form.height ? Number(form.height) : 0,
+        description: form.description || "",
         meta_data: form.metadata
       };
+
+      console.log("Submitting Payload:", payload); // Debugging
 
       if (isEditing && form.id) {
         await api.updateAsset(form.id, payload);
@@ -97,9 +109,10 @@
 
       showModal = false;
       resetForm();
-      loadData();
+      await loadData(); // Await agar data reload sempurna
     } catch (e: any) {
-      alert("Failed to save: " + e.message);
+      console.error("Submit error:", e);
+      alert("Failed to save: " + (e.message || "Server Error"));
     } finally {
       isSaving = false;
     }
@@ -134,7 +147,7 @@
   }
 
   async function handleDelete(id: string) {
-    if (!confirm("Are you sure?")) return;
+    if (!confirm("Are you sure you want to delete this part?")) return;
     try {
       await api.deleteAsset(id);
       loadData();
@@ -276,13 +289,34 @@
     on:close={() => {showModal = false; resetForm();}}
     on:save={handleSubmit}
   >
-      <form class="space-y-6">
+      <form on:submit|preventDefault={handleSubmit} class="space-y-6">
+        
+        <button type="submit" hidden></button>
+
         <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
           
           <div class="space-y-4">
               <h4 class="text-base font-semibold text-white flex items-center gap-2 border-b border-gray-700/50 pb-2"><Layers size={18} class="text-red-600" /> Core Identity</h4>
-              <div class="space-y-1"><label class="text-[10px] font-bold text-gray-400 uppercase">Part Number *</label><input bind:value={form.asset_tag} disabled={isEditing} class="w-full bg-[#151521] border border-gray-600 rounded p-2.5 text-sm text-white focus:border-red-600 outline-none transition-colors"/></div>
-              <div class="space-y-1"><label class="text-[10px] font-bold text-gray-400 uppercase">Part Name *</label><input bind:value={form.name} class="w-full bg-[#151521] border border-gray-600 rounded p-2.5 text-sm text-white focus:border-red-600 outline-none transition-colors"/></div>
+              
+              <div class="space-y-1">
+                  <label class="text-[10px] font-bold text-gray-400 uppercase">Part Number <span class="text-red-500">*</span></label>
+                  <input 
+                    bind:value={form.asset_tag} 
+                    autoFocus
+                    class="w-full bg-[#151521] border border-gray-600 rounded p-2.5 text-sm text-white focus:border-red-600 outline-none transition-colors placeholder-gray-600" 
+                    placeholder="e.g. PN-001"
+                  />
+              </div>
+              
+              <div class="space-y-1">
+                  <label class="text-[10px] font-bold text-gray-400 uppercase">Part Name <span class="text-red-500">*</span></label>
+                  <input 
+                    bind:value={form.name} 
+                    class="w-full bg-[#151521] border border-gray-600 rounded p-2.5 text-sm text-white focus:border-red-600 outline-none transition-colors placeholder-gray-600"
+                    placeholder="e.g. Bumper Rear"
+                  />
+              </div>
+
               <div class="space-y-1"><label class="text-[10px] font-bold text-gray-400 uppercase">SKU</label><input bind:value={form.sku} class="w-full bg-[#151521] border border-gray-600 rounded p-2.5 text-sm text-white focus:border-red-600 outline-none transition-colors"/></div>
           </div>
 
