@@ -63,6 +63,22 @@ export const api = {
   updateSegmentPattern: (id, data) => jsonFetch(`/segment-patterns/${id}`, 'PUT', data),
   deleteSegmentPattern: (id) => jsonFetch(`/segment-patterns/${id}`, 'DELETE'),
 
+  // --- PICKING STATUS (Update Endpoint) ---
+  getPickingLines: () => jsonFetch('/picking-status/'),
+  createPickingLine: (data) => jsonFetch('/picking-status/', 'POST', data),
+  updatePickingLine: (id, data) => jsonFetch(`/picking-status/${id}`, 'PUT', data),
+  deletePickingLine: (id) => jsonFetch(`/picking-status/${id}`, 'DELETE'),
+  
+  // Dashboard Endpoint Picking (Baru)
+  getPickingDashboard: () => jsonFetch('/picking-status/dashboard/status'),
+
+  // --- PACKING STATUS ---
+  getPackingLines: () => jsonFetch('/packing-status/'), 
+  createPackingLine: (data) => jsonFetch('/packing-status/', 'POST', data),
+  updatePackingLine: (id, data) => jsonFetch(`/packing-status/${id}`, 'PUT', data),
+  deletePackingLine: (id) => jsonFetch(`/packing-status/${id}`, 'DELETE'),
+  getPackingDashboard: () => jsonFetch('/packing-status/dashboard/status'),
+
   // --- SIMULATION ---
   runSimulation: (containerId, assetIds) => jsonFetch('/simulation/fit', 'POST', {
     container_id: containerId,

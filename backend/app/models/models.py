@@ -165,6 +165,42 @@ class SegmentPattern(Base):
     created_at = Column(DateTime(timezone=True), default=func.now())
     updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now())
 
+# ================= PICKING INSTRUCTION AREA MASTER & YELLOW LINE ===================
+class PickingLine(Base):
+    """
+    Master Data untuk Picking Instruction Area.
+    """
+    __tablename__ = "picking_lines"
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=func.gen_random_uuid())
+    code = Column(String(50), nullable=False, unique=True, index=True) 
+    description = Column(String(200), nullable=True) 
+    
+    # TAMBAHAN BARU: Category S, M, L, XL
+    category = Column(String(20), nullable=False, default="M") 
+    
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), default=func.now())
+    updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now())
+
+# ================= PACKING LINE & PACKING STATUS===================
+class PackingLine(Base):
+    """
+    Master Data untuk Packing Line Configuration.
+    Menyimpan definisi Line packing (e.g. Line 1 - S, Line 2 - M).
+    """
+    __tablename__ = "packing_lines"
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=func.gen_random_uuid())
+    code = Column(String(50), nullable=False, unique=True, index=True) # e.g. "PL-S-01"
+    name = Column(String(100), nullable=False) # e.g. "Line 1"
+    category = Column(String(20), nullable=False) # S, M, L, XL
+    
+    # Kapasitas atau status aktif
+    is_active = Column(Boolean, default=True)
+    meta_data = Column(JSONB, default={}) # Bisa simpan config tambahan
+    
+    created_at = Column(DateTime(timezone=True), default=func.now())
+    updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now())
+
 class Segment(Base):
     """Tabel Segmen A-H untuk Visualisasi 3D"""
     __tablename__ = "segments"
@@ -199,6 +235,8 @@ class Location(Base):
     coordinate_z = Column(Float, nullable=True)
     meta_data = Column(JSONB, default={})
     created_at = Column(DateTime(timezone=True), default=func.now())
+
+
 
 class Transaction(Base):
     __tablename__ = "transactions"
