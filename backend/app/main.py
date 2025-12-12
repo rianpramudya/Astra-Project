@@ -47,7 +47,7 @@ async def root():
 # --- Register Routers ---
 app.include_router(auth.router, prefix="/api/auth", tags=["Auth"]) # Router Login 
 app.include_router(assets.router, prefix="/api/assets", tags=["Assets"]) 
-app.include_router(containers.router, prefix="/api/containers", tags=["Containers"]) 
+app.include_router(containers.router, prefix="/api/containers", tags=["Containers"])
 app.include_router(boxes.router, prefix="/api/boxes", tags=["Boxes"]) 
 app.include_router(simulation.router, prefix="/api/simulation", tags=["Simulation"]) 
 app.include_router(kpi.router, prefix="/api/kpi", tags=["KPI"]) 

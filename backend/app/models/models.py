@@ -97,14 +97,26 @@ class AssetIdentifier(Base):
 class Container(Base):
     __tablename__ = "containers"
     id = Column(PG_UUID(as_uuid=True), primary_key=True, default=func.gen_random_uuid())
+    # Sesuai Mockup: Container Type (misal: "40 HC", "20 HC")
     code = Column(String(80), unique=True, nullable=False, index=True) 
     type = Column(String(40), default="20ft") 
-    inner_length = Column(Float, nullable=False)
-    inner_width = Column(Float, nullable=False)
-    inner_height = Column(Float, nullable=False)
+    
+    # Inner Dimensions (Sudah ada, tapi pastikan Float)
+    inner_length = Column(Float, nullable=False, default=0.0)
+    inner_width = Column(Float, nullable=False, default=0.0)
+    inner_height = Column(Float, nullable=False, default=0.0)
+
+    # --- TAMBAHAN BARU (Sesuai Mockup Outer) ---
+    outer_length = Column(Float, default=0.0) 
+    outer_width = Column(Float, default=0.0)
+    outer_height = Column(Float, default=0.0)
+    # --------------------------------------------
+
     max_weight = Column(Float, nullable=True) 
     status = Column(String(50), default="empty") 
     created_at = Column(DateTime(timezone=True), default=func.now())
+    # Tambahkan Updated At agar rapi
+    updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now())
 
 # ================= BOX / PACKAGING MASTER (BARU) ===================
 class Box(Base):

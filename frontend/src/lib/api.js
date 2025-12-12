@@ -45,8 +45,11 @@ export const api = {
   deleteAsset: (assetId) => jsonFetch(`/assets/${assetId}`, 'DELETE'),
   
 
-  // --- CONTAINERS ---
+  /// --- CONTAINERS ---
   getContainers: () => jsonFetch('/containers/'),
+  createContainer: (data) => jsonFetch('/containers/', 'POST', data), // Tambahkan jika belum ada
+  updateContainer: (id, data) => jsonFetch(`/containers/${id}`, 'PUT', data), // Tambahkan
+  deleteContainer: (id) => jsonFetch(`/containers/${id}`, 'DELETE'), // Tambahkan
   
   // --- SHIPPING BOXES (BARU) ---
   getBoxes: () => jsonFetch('/boxes/'),
