@@ -1,5 +1,3 @@
-# /Users/rianpramudyaamanda/Documents/ComputingProject/astraProject/backend/app/api/simulation.py
-
 from fastapi import APIRouter, Depends, HTTPException, BackgroundTasks
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select

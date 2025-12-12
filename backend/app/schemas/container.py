@@ -41,4 +41,10 @@ class ContainerRead(ContainerBase):
     created_at: datetime
     updated_at: Optional[datetime] = None
     
+    # Field Tambahan (Inject dari Logic API)
+    active_destination: Optional[str] = "-"
+    active_pattern_name: Optional[str] = "-"
+    active_segments: Optional[list] = [] # List config segment pattern
+    active_progress: Optional[float] = 0.0
+    
     model_config = ConfigDict(from_attributes=True)

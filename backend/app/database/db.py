@@ -8,7 +8,7 @@ from app.utils.config import settings
 # Menggunakan DATABASE_URL dari config
 engine = create_async_engine(
     settings.DATABASE_URL, 
-    echo=True, # Set True untuk melihat log SQL di terminal (berguna untuk debugging)
+    echo=False, # Set True untuk melihat log SQL di terminal (berguna untuk debugging)
     future=True
 )
 
