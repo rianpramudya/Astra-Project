@@ -2,9 +2,13 @@
   import { onMount } from "svelte";
   import { api } from "../../lib/api";
   import { 
-    Search, FileText, Package, Truck, Calendar, Layers, RefreshCw, Zap 
+    FileText, Package, Truck, Calendar, Layers, RefreshCw, Zap 
   } from "lucide-svelte";
   import { fly } from 'svelte/transition';
+
+  // --- Import UI Components ---
+  import Button from "../../components/ui/Button.svelte";
+  import SearchBar from "../../components/ui/SearchBar.svelte";
 
   // --- State ---
   let mappings = [];
@@ -75,7 +79,7 @@
 </script>
 
 <div class="flex flex-col h-[calc(100vh-80px)] bg-[#1e2128] font-sans text-gray-300 p-4 overflow-hidden">
-  <!-- Header -->
+  
   <div class="flex justify-between items-end mb-4 border-b border-gray-800 pb-3">
     <div>
       <h1 class="text-2xl font-bold text-white tracking-wide">Item Mappings History</h1>
@@ -86,27 +90,30 @@
     </div>
     
     <div class="flex items-center gap-2">
-      <button 
-        on:click={loadData} 
-        class="p-2 text-gray-400 hover:text-white hover:bg-gray-800 rounded-lg transition-all" 
-        title="Refresh Data">
-        <RefreshCw size={18} class={isLoading ? "animate-spin" : ""} />
-      </button>
+      <SearchBar 
+        bind:value={searchQuery} 
+        placeholder="Search Part/Container..." 
+        on:input={handleSearch}
+      />
 
-      <button 
+      <Button 
+        variant="secondary" 
+        icon={RefreshCw} 
+        on:click={loadData} 
+        isLoading={isLoading} 
+      />
+
+      <Button 
+        variant="secondary" 
+        icon={Zap} 
         on:click={generateData} 
-        disabled={isGenerating}
-        class="bg-gray-800 hover:bg-gray-700 text-blue-400 border border-gray-700 px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-2 transition-all shadow active:scale-95 disabled:opacity-60">
-        {#if isGenerating}
-          Generating...
-        {:else}
-          <Zap size={14} class="fill-current"/> Simulate Data
-        {/if}
-      </button>
+        isLoading={isGenerating}
+      >
+        Simulate Data
+      </Button>
     </div>
   </div>
 
-  <!-- Stats -->
   <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
     <div class="bg-[#14171d] border border-gray-800/80 rounded-lg p-4 shadow relative overflow-hidden">
       <div class="absolute right-3 top-3 opacity-10">
@@ -148,25 +155,8 @@
     </div>
   </div>
 
-  <!-- Table -->
   <div class="flex-1 bg-[#15181E] rounded-xl border border-gray-800 shadow-2xl overflow-hidden flex flex-col">
-    <!-- Search bar -->
-    <div class="p-3 border-b border-gray-800 bg-[#1F222A]/60">
-      <div class="relative w-full max-w-md">
-        <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-          <Search size={16} class="text-gray-500" />
-        </div>
-        <input 
-          type="text" 
-          bind:value={searchQuery}
-          on:input={handleSearch}
-          placeholder="Search by Part No, Part Name, or Container..." 
-          class="w-full bg-[#15181E] border border-gray-700 text-sm rounded-lg pl-9 pr-4 py-2 text-gray-200 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 outline-none placeholder-gray-600"
-        />
-      </div>
-    </div>
-
-    <!-- Table body -->
+    
     <div class="overflow-x-auto custom-scrollbar flex-1">
       <table class="w-full text-left border-collapse">
         <thead class="bg-[#1F222A] text-gray-500 text-[11px] uppercase tracking-wider sticky top-0 z-10 shadow font-semibold">
@@ -183,7 +173,8 @@
         <tbody class="divide-y divide-gray-800 text-sm">
           {#if isLoading}
             <tr>
-              <td colspan="6" class="py-10 text-center text-gray-500 animate-pulse">
+              <td colspan="6" class="py-10 text-center text-gray-500 flex flex-col items-center gap-2">
+                <div class="w-6 h-6 border-2 border-gray-600 border-t-transparent rounded-full animate-spin"></div>
                 Fetching traceability logs...
               </td>
             </tr>

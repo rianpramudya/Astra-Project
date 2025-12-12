@@ -1,8 +1,11 @@
 <script>
   import { onMount, onDestroy } from "svelte";
   import { api } from "../../lib/api";
-  import { ChevronLeft, Box, Cuboid, Layers, ChevronDown, ChevronRight, CheckCircle } from "lucide-svelte";
+  import { ChevronLeft, CheckCircle } from "lucide-svelte";
   import { slide } from 'svelte/transition';
+  
+  // --- UI Components ---
+  import Button from "../../components/ui/Button.svelte";
   
   // --- Three.js Imports ---
   import * as THREE from "three";
@@ -126,8 +129,6 @@
     scene.add(ambientLight);
     
     const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
-    // Fix: Tidak mengakses position langsung jika ragu tipe, tapi karena ini ThreeJS standard, ini aman.
-    // Linter error sebelumnya karena dia tidak tahu tipe 'dirLight' secara eksplisit di Svelte script block.
     dirLight.position.set(5, 10, 7); 
     scene.add(dirLight);
 
@@ -252,11 +253,8 @@
       }
   }
 
-  // --- REAL DATA CALCULATION ---
   function calculateTotalVolume(boxes) {
     if (!boxes || boxes.length === 0) return "0.0";
-    // Hitung total volume dalam Meter Kubik (M3)
-    // Asumsi dimensi box adalah CM -> (L*W*H) / 1,000,000 = M3
     const totalVolCM3 = boxes.reduce((acc, box) => {
         return acc + (box.length * box.width * box.height);
     }, 0);
@@ -269,9 +267,13 @@
   
   <div class="flex flex-col gap-4 p-4 pb-0">
       <div class="flex items-center gap-4">
-          <button class="bg-[#1e1e2d] hover:bg-[#2a2a3d] text-gray-300 px-3 py-2 rounded-lg flex items-center gap-2 transition-colors border border-gray-700" on:click={() => history.back()}>
-              <ChevronLeft size={18}/> <span class="text-sm font-bold">Back</span>
-          </button>
+          <Button 
+            variant="secondary" 
+            icon={ChevronLeft} 
+            on:click={() => history.back()}
+          >
+            Back
+          </Button>
           
           <div class="flex-1 overflow-x-auto custom-scrollbar flex gap-3 pb-1">
               {#each containers as c}
@@ -366,11 +368,7 @@
                             on:click={() => toggleSegment(s.id)}
                         >
                             <span class="text-xs font-bold text-white">Segment {s.name}</span>
-                            {#if expandedSegments[s.id]}
-                                <ChevronDown size={14} class="text-gray-400"/>
-                            {:else}
-                                <ChevronRight size={14} class="text-gray-400"/>
-                            {/if}
+                            <span class="text-gray-400 text-xs">{expandedSegments[s.id] ? '▼' : '▶'}</span>
                         </button>
 
                         {#if expandedSegments[s.id]}
@@ -402,10 +400,14 @@
               {/if}
           </div>
 
-          <div class="p-4 border-t border-gray-800 bg-[#1e1e2d]">
-              <button class="w-full bg-white hover:bg-gray-200 text-black py-2.5 rounded-lg text-xs font-bold flex justify-center items-center gap-2 transition-all active:scale-95 shadow-lg">
-                  Departure <CheckCircle size={14}/>
-              </button>
+          <div class="p-4 border-t border-gray-800 bg-[#1e1e2d] flex justify-center">
+              <Button 
+                variant="primary" 
+                icon={CheckCircle} 
+                class="w-full justify-center"
+              >
+                Departure
+              </Button>
           </div>
       </div>
 

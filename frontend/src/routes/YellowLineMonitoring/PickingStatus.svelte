@@ -1,7 +1,11 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { api } from "../../lib/api";
-  import { Calendar, Download } from "lucide-svelte";
+  import { Calendar, Download, RefreshCw } from "lucide-svelte";
+  
+  // --- Import UI Components ---
+  import PageHeader from "../../components/ui/PageHeader.svelte";
+  import Button from "../../components/ui/Button.svelte";
 
   // --- Types Definition ---
   interface PickingCard {
@@ -71,25 +75,45 @@
   }
 
   // Grouping Logic (S, M, L, XL)
+  // TypeScript strict: cast object key
   $: groupedData = {
       S: cards.filter(c => c.category === 'S'),
       M: cards.filter(c => c.category === 'M'),
       L: cards.filter(c => c.category === 'L'),
       XL: cards.filter(c => c.category === 'XL')
-  };
+  } as Record<string, PickingCard[]>;
 
-  $: dateString = currentTime.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 </script>
 
-<div class="flex flex-col h-[calc(100vh-80px)] space-y-6 font-sans p-2 overflow-y-auto custom-scrollbar">
+<div class="flex flex-col h-[calc(100vh-80px)] font-sans space-y-6 p-2">
   
-  <!-- Header & Toolbar -->
-  <div class="flex flex-col gap-4">
-    <div class="flex justify-between items-center">
-      <h1 class="text-2xl font-bold text-white tracking-wide">Picking Line Monitor</h1>
-    </div>
+  <!-- 1. Implementasi PageHeader -->
+  <PageHeader title="Picking Line Monitor" subtitle="Real-time Status">
+      <div slot="actions" class="flex gap-2">
+          <!-- Tombol Refresh Manual (Optional) -->
+          <Button 
+            variant="secondary" 
+            size="sm" 
+            icon={RefreshCw} 
+            on:click={loadRealData} 
+            isLoading={isLoading}
+          >
+            Refresh
+          </Button>
 
-    <!-- Filters & Stats -->
+          <!-- Tombol Download -->
+          <Button 
+            variant="secondary" 
+            size="sm" 
+            icon={Download}
+          >
+            Download Detail
+          </Button>
+      </div>
+  </PageHeader>
+
+  <!-- Filter & Stats Toolbar -->
+  <div class="flex flex-col gap-4">
     <div class="flex flex-wrap items-center gap-4 justify-between">
        <div class="flex gap-3">
           <div class="flex items-center gap-2 bg-[#2b2b40] px-3 py-2 rounded-lg border border-gray-700 text-gray-300 text-sm">
@@ -99,9 +123,6 @@
              All Shift
           </div>
        </div>
-       <button class="bg-[#2b2b40] hover:bg-[#3e3e52] px-4 py-2 rounded-lg border border-gray-700 text-white text-sm flex items-center gap-2">
-          Download Detail <Download size={14}/>
-       </button>
     </div>
 
     <!-- Container Progress Cards (Top Row) -->
@@ -119,18 +140,18 @@
   </div>
 
   <!-- MAIN GRID (Categorized S, M, L, XL) -->
-  <div class="grid grid-cols-4 gap-4 flex-1 min-w-[1000px]">
+  <div class="grid grid-cols-4 gap-4 flex-1 min-w-[1000px] overflow-hidden">
      
      <!-- Loop Categories -->
      {#each ['S', 'M', 'L', 'XL'] as cat}
-       <div class="flex flex-col gap-3">
+       <div class="flex flex-col gap-3 h-full overflow-hidden">
           <!-- Category Header -->
-          <div class="text-center text-xl font-bold text-gray-500 py-2 border-b border-gray-800 flex justify-center items-center gap-2">
+          <div class="text-center text-xl font-bold text-gray-500 py-2 border-b border-gray-800 flex justify-center items-center gap-2 shrink-0">
               {cat} 
               <span class="text-xs bg-gray-800 px-2 py-0.5 rounded-full text-gray-400">{groupedData[cat].length}</span>
           </div>
           
-          <div class="flex flex-col gap-3">
+          <div class="flex flex-col gap-3 overflow-y-auto custom-scrollbar pr-1 flex-1 pb-4">
              {#if groupedData[cat].length === 0}
                <!-- Empty State per Category -->
                <div class="bg-[#1e1e2d]/50 border border-dashed border-gray-800 rounded-lg p-4 flex flex-col items-center justify-center gap-2 h-24 opacity-50">

@@ -1,27 +1,30 @@
-<script>
+<script lang="ts">
   import { onMount } from "svelte";
   import { api } from "../../lib/api";
   import {
-    Plus, Trash2, Box, Search, X, FileSpreadsheet, ChevronLeft, ChevronRight,
-    Save, Ruler, Weight, Settings, Layers, CheckCircle, Edit3
+    Plus, Trash2, Box, Search, X, Edit3, Save, Ruler, Weight, Settings, Layers, CheckCircle
   } from "lucide-svelte";
-  import { fly, fade } from "svelte/transition";
-  import { cubicOut } from "svelte/easing";
+  import { fly } from "svelte/transition";
+
+  // --- UI Components ---
+  import Button from "../../components/ui/Button.svelte";
+  import Modal from "../../components/ui/Modal.svelte";
+  import PageHeader from "../../components/ui/PageHeader.svelte";
+  import Pagination from "../../components/ui/Pagination.svelte";
+  import SearchBar from "../../components/ui/SearchBar.svelte";
 
   // --- State Variables ---
-  let assets = [];
+  let assets: any[] = [];
   let isLoading = false;
   let isSaving = false;
   let showModal = false;
   let isEditing = false;
   let searchTerm = "";
-  let currentTime = new Date();
 
   // Pagination
   let currentPage = 1;
   let itemsPerPage = 10;
-  let totalItems = 0;
-
+  
   // --- Form State ---
   function createEmptyForm() {
     return {
@@ -45,10 +48,9 @@
 
   let form = createEmptyForm();
 
+  // PageHeader handles clock, removed manual logic
   onMount(() => {
     loadData();
-    const timer = setInterval(() => (currentTime = new Date()), 1000);
-    return () => clearInterval(timer);
   });
 
   async function loadData() {
@@ -56,11 +58,10 @@
     try {
       const res = await api.getAssets();
       assets = res || [];
-      totalItems = assets.length;
-      
-      const newTotalPages = Math.ceil(assets.length / itemsPerPage);
-      if (currentPage > newTotalPages && newTotalPages > 0) currentPage = newTotalPages;
-      if (currentPage < 1 && newTotalPages > 0) currentPage = 1;
+      // Adjust page if out of bounds after reload
+      const totalPages = Math.ceil(assets.length / itemsPerPage);
+      if (currentPage > totalPages && totalPages > 0) currentPage = totalPages;
+      if (currentPage < 1 && totalPages > 0) currentPage = 1;
     } catch (e) {
       console.error("Failed to load assets:", e);
     } finally {
@@ -97,14 +98,14 @@
       showModal = false;
       resetForm();
       loadData();
-    } catch (e) {
+    } catch (e: any) {
       alert("Failed to save: " + e.message);
     } finally {
       isSaving = false;
     }
   }
 
-  function handleEdit(asset) {
+  function handleEdit(asset: any) {
     form = {
         id: asset.id,
         asset_tag: asset.asset_tag,
@@ -132,20 +133,28 @@
     showModal = true;
   }
 
-  async function handleDelete(id) {
+  async function handleDelete(id: string) {
     if (!confirm("Are you sure?")) return;
     try {
       await api.deleteAsset(id);
       loadData();
-    } catch (e) {
+    } catch (e: any) {
       alert("Failed to delete: " + e.message);
     }
   }
 
+  function handlePageChange(e: CustomEvent) {
+    currentPage = e.detail;
+  }
+
+  function handleSearchInput() {
+    currentPage = 1;
+  }
+
   // Helpers
-  const toMeter = (val) => (val ? (val / 1000).toFixed(3) : "0.000");
+  const toMeter = (val: number) => (val ? (val / 1000).toFixed(3) : "0.000");
   
-  const getCommodityColor = (c) => {
+  const getCommodityColor = (c: string) => {
     switch(c?.toLowerCase()) {
       case 'metal': return 'bg-gray-600 text-gray-100 border-gray-500';
       case 'rubber': return 'bg-yellow-900/50 text-yellow-200 border-yellow-700';
@@ -154,6 +163,7 @@
     }
   }
 
+  // Reactive Helpers
   $: filteredAssets = assets.filter(a => 
       (a.name?.toLowerCase() || "").includes(searchTerm.toLowerCase()) ||
       (a.asset_tag?.toLowerCase() || "").includes(searchTerm.toLowerCase())
@@ -161,40 +171,29 @@
 
   $: paginatedAssets = filteredAssets.slice((currentPage - 1) * itemsPerPage, currentPage * itemsPerPage);
   $: totalPages = Math.ceil(filteredAssets.length / itemsPerPage);
-  
-  $: dateString = currentTime.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
-  $: timeString = currentTime.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 </script>
 
 <div class="flex flex-col h-[calc(100vh-80px)] space-y-4 font-sans p-2">
-  <div class="flex flex-col md:flex-row justify-between items-end gap-4 pb-2 border-b border-gray-800">
-    <div>
-      <h1 class="text-3xl font-extrabold text-white tracking-tight">Master Part</h1>
-      <div class="flex items-center gap-2 text-xs text-gray-400 mt-1">
-        <span class="bg-[#1e1e2d] px-2 py-0.5 rounded border border-gray-700">{dateString}</span>
-        <span class="text-gray-600">•</span>
-        <span class="bg-[#1e1e2d] px-2 py-0.5 rounded border border-gray-700">{timeString}</span>
-      </div>
-    </div>
-
-    <div class="flex gap-3">
-      <div class="relative group">
-        <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-            <Search size={16} class="text-gray-500 group-focus-within:text-toyota-red transition-colors"/>
-        </div>
-        <input type="text" bind:value={searchTerm} placeholder="Search Part No / Name..."
-            class="w-64 bg-[#151521] border border-gray-700 text-sm rounded-lg pl-9 pr-3 py-2.5 text-gray-300 focus:border-toyota-red focus:outline-none placeholder-gray-600 shadow-sm transition-all"
+  
+  <PageHeader title="Master Part" subtitle="Database Inventory">
+    <div slot="actions" class="flex gap-3">
+        <SearchBar 
+            bind:value={searchTerm} 
+            placeholder="Search Part No / Name..." 
+            on:input={handleSearchInput}
         />
-      </div>
-      <button on:click={() => { resetForm(); showModal = true; }}
-        class="bg-toyota-red hover:bg-[#b80012] text-white px-5 py-2 rounded-lg text-xs font-bold flex items-center gap-2 shadow-lg shadow-toyota-red/20 hover:shadow-toyota-red/40 transition-all transform hover:-translate-y-0.5"
-      >
-        <Plus size={16} /> Add Part
-      </button>
+        <Button 
+            on:click={() => { resetForm(); showModal = true; }} 
+            variant="danger" 
+            icon={Plus}
+        >
+            Add Part
+        </Button>
     </div>
-  </div>
+  </PageHeader>
 
   <div class="flex-1 bg-[#151521] rounded-xl border border-gray-800 overflow-hidden flex flex-col shadow-2xl relative">
+    
     <div class="grid grid-cols-[40px_1.5fr_2.5fr_1.5fr_0.8fr_0.8fr_0.8fr_repeat(5,40px)_1.5fr_80px] bg-[#1e1e2d] text-[10px] font-bold text-gray-400 uppercase tracking-wider border-b border-gray-700 sticky top-0 z-10">
       <div class="p-3 text-center border-r border-gray-800">No</div>
       <div class="p-3 border-r border-gray-800">Part Number</div>
@@ -215,7 +214,7 @@
     <div class="overflow-y-auto flex-1 custom-scrollbar bg-[#151521]">
       {#if isLoading}
         <div class="flex flex-col items-center justify-center h-40 gap-3">
-          <div class="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-toyota-red"></div>
+          <div class="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-red-600"></div>
           <span class="text-xs text-gray-500">Loading master data...</span>
         </div>
       {:else if filteredAssets.length === 0}
@@ -248,57 +247,56 @@
             </div>
 
             <div class="p-2 flex justify-center gap-2">
-              <button on:click={() => handleEdit(asset)} class="text-gray-500 hover:text-white transition-colors"><Edit3 size={14} /></button>
-              <button on:click={() => handleDelete(asset.id)} class="text-gray-500 hover:text-red-500 transition-colors"><Trash2 size={14} /></button>
+              <button on:click={() => handleEdit(asset)} class="text-gray-500 hover:text-white transition-colors" title="Edit"><Edit3 size={14} /></button>
+              <button on:click={() => handleDelete(asset.id)} class="text-gray-500 hover:text-red-500 transition-colors" title="Delete"><Trash2 size={14} /></button>
             </div>
           </div>
         {/each}
       {/if}
     </div>
     
-    <div class="bg-[#1e1e2d] border-t border-gray-800 p-2 flex justify-between items-center text-xs text-gray-400">
-      <div class="flex items-center gap-2">
-        <span>Rows:</span>
-        <select bind:value={itemsPerPage} class="bg-[#151521] border border-gray-700 rounded px-1 py-0.5 text-white"><option value={10}>10</option><option value={20}>20</option></select>
-        <span class="ml-2">Total {totalItems}</span>
-      </div>
-      <div class="flex gap-1 items-center">
-        <button class="p-1 rounded hover:bg-white/10 disabled:opacity-30" disabled={currentPage===1} on:click={()=>currentPage--}><ChevronLeft size={16}/></button>
-        <div class="flex gap-1 px-2"><span class="text-white font-bold">{currentPage}</span> / <span>{totalPages}</span></div>
-        <button class="p-1 rounded hover:bg-white/10 disabled:opacity-30" disabled={currentPage>=totalPages} on:click={()=>currentPage++}><ChevronRight size={16}/></button>
-      </div>
+    <div class="bg-[#1e1e2d] border-t border-gray-800">
+        <Pagination 
+            currentPage={currentPage}
+            totalPages={totalPages}
+            totalItems={filteredAssets.length}
+            itemsPerPage={itemsPerPage}
+            on:change={handlePageChange}
+        />
     </div>
   </div>
 </div>
 
 {#if showModal}
-  <div class="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm" transition:fade={{ duration: 150 }}>
-    <div class="bg-[#1e1e2d] w-[800px] border border-gray-700 rounded-2xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden" transition:fly={{ y: 20, duration: 300 }}>
-      <div class="p-5 border-b border-gray-700 flex justify-between items-center bg-[#252536]">
-        <h3 class="text-lg font-bold text-white tracking-wide">{isEditing ? 'Edit Master Part' : 'Add New Part'}</h3>
-        <button on:click={() => {showModal = false; resetForm();}} class="text-gray-400 hover:text-white"><X size={20} /></button>
-      </div>
-
-      <form on:submit|preventDefault={handleSubmit} class="p-6 overflow-y-auto custom-scrollbar space-y-6">
+  <Modal 
+    title={isEditing ? 'Edit Master Part' : 'Add New Part'}
+    width="800px"
+    isLoading={isSaving}
+    saveLabel={isEditing ? "Update Part" : "Save Part"}
+    on:close={() => {showModal = false; resetForm();}}
+    on:save={handleSubmit}
+  >
+      <form class="space-y-6">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-8">
+          
           <div class="space-y-4">
-              <h4 class="text-base font-semibold text-white flex items-center gap-2 border-b border-gray-700/50 pb-2"><Layers size={18} class="text-toyota-red" /> Core Identity</h4>
-              <div class="space-y-1"><label class="text-[10px] font-bold text-gray-400 uppercase">Part Number *</label><input bind:value={form.asset_tag} disabled={isEditing} class="w-full bg-[#151521] border border-gray-600 rounded p-2.5 text-sm text-white focus:border-toyota-red outline-none"/></div>
-              <div class="space-y-1"><label class="text-[10px] font-bold text-gray-400 uppercase">Part Name *</label><input bind:value={form.name} class="w-full bg-[#151521] border border-gray-600 rounded p-2.5 text-sm text-white focus:border-toyota-red outline-none"/></div>
-              <div class="space-y-1"><label class="text-[10px] font-bold text-gray-400 uppercase">SKU</label><input bind:value={form.sku} class="w-full bg-[#151521] border border-gray-600 rounded p-2.5 text-sm text-white focus:border-toyota-red outline-none"/></div>
+              <h4 class="text-base font-semibold text-white flex items-center gap-2 border-b border-gray-700/50 pb-2"><Layers size={18} class="text-red-600" /> Core Identity</h4>
+              <div class="space-y-1"><label class="text-[10px] font-bold text-gray-400 uppercase">Part Number *</label><input bind:value={form.asset_tag} disabled={isEditing} class="w-full bg-[#151521] border border-gray-600 rounded p-2.5 text-sm text-white focus:border-red-600 outline-none transition-colors"/></div>
+              <div class="space-y-1"><label class="text-[10px] font-bold text-gray-400 uppercase">Part Name *</label><input bind:value={form.name} class="w-full bg-[#151521] border border-gray-600 rounded p-2.5 text-sm text-white focus:border-red-600 outline-none transition-colors"/></div>
+              <div class="space-y-1"><label class="text-[10px] font-bold text-gray-400 uppercase">SKU</label><input bind:value={form.sku} class="w-full bg-[#151521] border border-gray-600 rounded p-2.5 text-sm text-white focus:border-red-600 outline-none transition-colors"/></div>
           </div>
 
           <div class="space-y-6">
             <div class="bg-[#151521] border border-gray-700 rounded-xl p-4">
-                <h4 class="text-xs font-bold text-gray-300 flex items-center gap-2 mb-3"><Ruler size={14} class="text-toyota-red" /> Dimensions & Weight</h4>
+                <h4 class="text-xs font-bold text-gray-300 flex items-center gap-2 mb-3"><Ruler size={14} class="text-red-600" /> Dimensions & Weight</h4>
                 <div class="grid grid-cols-3 gap-3">
-                    <div><label class="text-[9px] text-gray-500 uppercase block">Length</label><input type="number" min="0" bind:value={form.length} class="w-full bg-[#2b2b40] border border-gray-600 rounded p-2 text-center text-white focus:border-toyota-red outline-none"/></div>
-                    <div><label class="text-[9px] text-gray-500 uppercase block">Width</label><input type="number" min="0" bind:value={form.width} class="w-full bg-[#2b2b40] border border-gray-600 rounded p-2 text-center text-white focus:border-toyota-red outline-none"/></div>
-                    <div><label class="text-[9px] text-gray-500 uppercase block">Height</label><input type="number" min="0" bind:value={form.height} class="w-full bg-[#2b2b40] border border-gray-600 rounded p-2 text-center text-white focus:border-toyota-red outline-none"/></div>
+                    <div><label class="text-[9px] text-gray-500 uppercase block">Length</label><input type="number" min="0" bind:value={form.length} class="w-full bg-[#2b2b40] border border-gray-600 rounded p-2 text-center text-white focus:border-red-600 outline-none"/></div>
+                    <div><label class="text-[9px] text-gray-500 uppercase block">Width</label><input type="number" min="0" bind:value={form.width} class="w-full bg-[#2b2b40] border border-gray-600 rounded p-2 text-center text-white focus:border-red-600 outline-none"/></div>
+                    <div><label class="text-[9px] text-gray-500 uppercase block">Height</label><input type="number" min="0" bind:value={form.height} class="w-full bg-[#2b2b40] border border-gray-600 rounded p-2 text-center text-white focus:border-red-600 outline-none"/></div>
                 </div>
                 <div class="mt-4 pt-2 border-t border-gray-700 flex justify-between items-center">
                     <span class="text-xs text-gray-400 flex items-center gap-2"><Weight size={14}/> Weight (g)</span>
-                    <input type="number" min="0" bind:value={form.weight} class="w-32 bg-[#2b2b40] border border-toyota-red/50 rounded p-2 text-right text-white font-bold focus:border-toyota-red outline-none"/>
+                    <input type="number" min="0" bind:value={form.weight} class="w-32 bg-[#2b2b40] border border-red-600/50 rounded p-2 text-right text-white font-bold focus:border-red-600 outline-none"/>
                 </div>
             </div>
 
@@ -308,7 +306,7 @@
             </div>
 
             <div class="bg-[#151521] p-4 rounded-lg border border-gray-700/50 space-y-4">
-                <h4 class="text-xs font-bold text-gray-300 flex items-center gap-2"><Settings size={14} class="text-toyota-red" /> Configs</h4>
+                <h4 class="text-xs font-bold text-gray-300 flex items-center gap-2"><Settings size={14} class="text-red-600" /> Configs</h4>
                 <div class="grid grid-cols-3 gap-4 border-b border-gray-700/50 pb-3">
                     <div><span class="text-xs text-gray-500 block">MU</span><input type="number" min="0" bind:value={form.metadata.mu} class="w-full bg-[#2b2b40] border border-gray-600 rounded px-2 py-1 text-white text-center"/></div>
                     <div><span class="text-xs text-gray-500 block">U</span><input type="number" min="0" bind:value={form.metadata.u} class="w-full bg-[#2b2b40] border border-gray-600 rounded px-2 py-1 text-white text-center"/></div>
@@ -316,22 +314,14 @@
                 </div>
                 <div class="flex gap-3 pt-1">
                     {#each [1,2,3,4,5] as n}
-                        <label class="flex items-center gap-2 cursor-pointer group"><input type="checkbox" bind:checked={form.metadata[`p${n}`]} class="accent-toyota-red"/><span class="text-sm text-gray-400 group-hover:text-white">P{n}</span></label>
+                        <label class="flex items-center gap-2 cursor-pointer group"><input type="checkbox" bind:checked={form.metadata[`p${n}`]} class="accent-red-600"/><span class="text-sm text-gray-400 group-hover:text-white">P{n}</span></label>
                     {/each}
                 </div>
             </div>
           </div>
         </div>
       </form>
-
-      <div class="p-5 border-t border-gray-700 bg-[#252536] flex justify-end gap-3">
-        <button on:click={() => {showModal = false; resetForm();}} class="px-5 py-2 rounded-lg text-sm font-bold text-gray-400 hover:text-white hover:bg-gray-700">Cancel</button>
-        <button on:click={handleSubmit} disabled={isSaving} class="bg-toyota-red hover:bg-[#b80012] text-white px-6 py-2 rounded-lg text-sm font-bold shadow-lg flex items-center gap-2">
-            {#if isSaving} Saving... {:else} <Save size={16} /> Save Data {/if}
-        </button>
-      </div>
-    </div>
-  </div>
+  </Modal>
 {/if}
 
 <style>

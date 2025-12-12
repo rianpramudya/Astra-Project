@@ -2,10 +2,16 @@
   import { onMount } from "svelte";
   import { api } from "../../lib/api";
   import { 
-    Search, Plus, CheckCircle, Clock, X, 
-    FileText, Box, RefreshCw, Zap, MapPin, Package
+    Plus, CheckCircle, Clock, X, Box, RefreshCw, Zap, MapPin, Package
   } from "lucide-svelte";
   import { fly, fade } from 'svelte/transition';
+
+  // --- Import UI Components ---
+  import Button from "../../components/ui/Button.svelte";
+  import Modal from "../../components/ui/Modal.svelte";
+  import PageHeader from "../../components/ui/PageHeader.svelte";
+  import Pagination from "../../components/ui/Pagination.svelte";
+  import SearchBar from "../../components/ui/SearchBar.svelte";
 
   // --- Types ---
   interface PackingInstruction {
@@ -25,11 +31,15 @@
 
   // --- State ---
   let items: PackingInstruction[] = [];
-  let packingLinesMaster = []; // Dropdown data
+  let packingLinesMaster: any[] = []; 
   let isLoading = false;
   let showModal = false;
   let isSubmitting = false;
   let searchTerm = "";
+
+  // Pagination
+  let currentPage = 1;
+  let itemsPerPage = 10;
 
   // --- Form State ---
   let formData = {
@@ -43,12 +53,19 @@
     status: "Pending"
   };
 
-  // --- Computed Stats ---
+  // --- Computed Stats & Pagination ---
   $: pendingCount = items.filter(i => i.status !== 'Completed').length;
   $: completedCount = items.filter(i => i.status === 'Completed').length;
+  
   $: filteredItems = items.filter(i => 
       i.instruction_code.toLowerCase().includes(searchTerm.toLowerCase()) ||
       i.part_name.toLowerCase().includes(searchTerm.toLowerCase())
+  );
+
+  $: totalPages = Math.ceil(filteredItems.length / itemsPerPage);
+  $: paginatedItems = filteredItems.slice(
+      (currentPage - 1) * itemsPerPage, 
+      currentPage * itemsPerPage
   );
 
   onMount(() => {
@@ -73,7 +90,6 @@
   }
 
   function openCreateModal() {
-      // Auto generate code
       const randomCode = "PACK-" + Math.floor(1000 + Math.random() * 9000);
       formData = {
           instruction_code: randomCode,
@@ -94,7 +110,7 @@
           await api.createPackingInstruction(formData);
           showModal = false;
           await loadData();
-      } catch(e) {
+      } catch(e: any) {
           alert("Error: " + e.message);
       } finally {
           isSubmitting = false;
@@ -111,13 +127,21 @@
   async function generateDummy() {
       isLoading = true;
       try { await api.generateDummyPacking(); await loadData(); } 
-      catch(e) { alert(e.message); } 
+      catch(e: any) { alert(e.message); } 
       finally { isLoading = false; }
   }
 
   async function handleDelete(id: string) {
       if(!confirm("Delete this instruction?")) return;
       try { await api.deletePackingInstruction(id); loadData(); } catch(e) {}
+  }
+
+  function handlePageChange(e: CustomEvent) {
+    currentPage = e.detail;
+  }
+
+  function handleSearchInput() {
+    currentPage = 1;
   }
 
   function getStatusColor(status: string) {
@@ -129,26 +153,16 @@
   }
 </script>
 
-<div class="flex flex-col h-screen bg-[#1e2128] font-sans text-gray-300 p-6 overflow-hidden">
+<div class="flex flex-col h-[calc(100vh-80px)] bg-[#1e2128] font-sans text-gray-300 p-6 overflow-hidden">
 
-  <div class="flex justify-between items-end mb-6 border-b border-gray-800 pb-4">
-      <div>
-        <h1 class="text-2xl font-bold text-white tracking-wide">Packing Instructions</h1>
-        <div class="flex items-center gap-2 mt-1">
-            <span class="w-2 h-2 rounded-full bg-blue-500"></span>
-            <span class="text-sm text-gray-500 font-mono">Packaging Work Orders</span>
-        </div>
-      </div>
-      
-      <div class="flex gap-2">
-          <button on:click={generateDummy} class="p-2 bg-gray-800 hover:bg-gray-700 text-yellow-400 rounded-lg border border-gray-700 transition-colors" title="Generate Dummy Data">
-            <Zap size={18} />
-          </button>
-          <button on:click={loadData} class="p-2 bg-gray-800 hover:bg-gray-700 text-gray-300 rounded-lg border border-gray-700 transition-colors" title="Refresh">
-            <RefreshCw size={18} class={isLoading ? "animate-spin" : ""}/>
-          </button>
-      </div>
-  </div>
+  <PageHeader title="Packing Instructions" subtitle="Packaging Work Orders">
+    <div slot="actions" class="flex gap-2">
+        <Button variant="secondary" icon={Zap} on:click={generateDummy}>
+            Generate Dummy
+        </Button>
+        <Button variant="secondary" icon={RefreshCw} on:click={loadData} isLoading={isLoading} />
+    </div>
+  </PageHeader>
 
   <div class="grid grid-cols-3 gap-6 mb-6">
       <div class="bg-[#15181E] border border-gray-800 rounded-xl p-4 flex items-center gap-4 shadow-lg">
@@ -175,21 +189,21 @@
   </div>
 
   <div class="flex justify-between items-center mb-4">
-      <div class="relative group w-96">
-        <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-           <Search size={16} class="text-gray-500"/>
-        </div>
-        <input 
-            type="text" 
-            bind:value={searchTerm}
+      <div class="w-96">
+        <SearchBar 
+            bind:value={searchTerm} 
             placeholder="Search Order Code or Item..." 
-            class="w-full bg-[#15181E] border border-gray-700 text-sm rounded-lg pl-10 pr-4 py-2.5 text-gray-200 focus:border-blue-500 outline-none transition-all shadow-sm"
+            on:input={handleSearchInput}
         />
       </div>
 
-      <button on:click={openCreateModal} class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2.5 rounded-lg text-sm font-bold flex items-center gap-2 shadow-lg transition-transform active:scale-95">
-          <Plus size={16}/> Create Order
-      </button>
+      <Button 
+        on:click={openCreateModal} 
+        variant="primary" 
+        icon={Plus}
+      >
+        Create Order
+      </Button>
   </div>
 
   <div class="flex-1 bg-[#15181E] rounded-xl border border-gray-800 shadow-2xl overflow-hidden flex flex-col">
@@ -213,8 +227,8 @@
                 {:else if filteredItems.length === 0}
                     <tr><td colspan="8" class="p-8 text-center text-gray-500">No packing orders found.</td></tr>
                 {:else}
-                    {#each filteredItems as item}
-                        <tr class="hover:bg-gray-800/40 transition-colors group">
+                    {#each paginatedItems as item, i (item.id)}
+                        <tr class="hover:bg-gray-800/40 transition-colors group" in:fly={{ y: 10, delay: i * 20 }}>
                             <td class="p-4 text-gray-500 text-xs font-mono">{new Date(item.created_at).toLocaleDateString()}</td>
                             <td class="p-4 font-bold text-white font-mono text-xs">{item.instruction_code}</td>
                             <td class="p-4">
@@ -262,64 +276,65 @@
             </tbody>
         </table>
      </div>
+
+     <Pagination 
+        currentPage={currentPage}
+        totalPages={totalPages}
+        totalItems={filteredItems.length}
+        itemsPerPage={itemsPerPage}
+        on:change={handlePageChange}
+     />
   </div>
 </div>
 
 {#if showModal}
-<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm" transition:fade>
-    <div class="bg-[#1e1e2d] w-[500px] border border-gray-700 rounded-xl shadow-2xl flex flex-col" transition:fly={{y:20}}>
-        <div class="p-5 border-b border-gray-700 bg-[#252536] rounded-t-xl flex justify-between items-center">
-            <h3 class="text-lg font-bold text-white">Create Packing Order</h3>
-            <button on:click={() => showModal = false} class="text-gray-400 hover:text-white"><X size={20}/></button>
-        </div>
-        
-        <div class="p-6 space-y-4">
-            <div>
-                <label class="block text-xs font-bold text-gray-400 mb-1">Order Code</label>
-                <input bind:value={formData.instruction_code} type="text" class="w-full bg-[#2b2b40] border border-gray-600 rounded p-2 text-white outline-none"/>
-            </div>
+  <Modal 
+    title="Create Packing Order"
+    width="500px"
+    isLoading={isSubmitting}
+    saveLabel="Create Order"
+    on:close={() => showModal = false}
+    on:save={handleSubmit}
+  >
+      <form class="space-y-4">
+          <div>
+              <label for="order_code" class="block text-xs font-bold text-gray-400 mb-1">Order Code</label>
+              <input id="order_code" bind:value={formData.instruction_code} type="text" class="w-full bg-[#2b2b40] border border-gray-600 rounded p-2 text-white outline-none focus:border-blue-500 transition-colors"/>
+          </div>
 
-            <div>
-                <label class="block text-xs font-bold text-gray-400 mb-1">Packing Line (Location)</label>
-                <select bind:value={formData.packing_line_id} class="w-full bg-[#2b2b40] border border-gray-600 rounded p-2 text-white outline-none">
-                    <option value="">-- Select Line --</option>
-                    {#each packingLinesMaster as line}
-                        <option value={line.id}>{line.code} ({line.category})</option>
-                    {/each}
-                </select>
-            </div>
+          <div>
+              <label for="packing_line" class="block text-xs font-bold text-gray-400 mb-1">Packing Line (Location)</label>
+              <select id="packing_line" bind:value={formData.packing_line_id} class="w-full bg-[#2b2b40] border border-gray-600 rounded p-2 text-white outline-none focus:border-blue-500 transition-colors">
+                  <option value="">-- Select Line --</option>
+                  {#each packingLinesMaster as line}
+                      <option value={line.id}>{line.code} ({line.category})</option>
+                  {/each}
+              </select>
+          </div>
 
-            <div class="grid grid-cols-2 gap-4">
-                <div>
-                    <label class="block text-xs font-bold text-gray-400 mb-1">Item Name</label>
-                    <input bind:value={formData.part_name} type="text" placeholder="e.g. Engine Kit" class="w-full bg-[#2b2b40] border border-gray-600 rounded p-2 text-white outline-none"/>
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-gray-400 mb-1">Item No / SKU</label>
-                    <input bind:value={formData.part_number} type="text" placeholder="e.g. ENG-001" class="w-full bg-[#2b2b40] border border-gray-600 rounded p-2 text-white outline-none"/>
-                </div>
-            </div>
+          <div class="grid grid-cols-2 gap-4">
+              <div>
+                  <label for="part_name" class="block text-xs font-bold text-gray-400 mb-1">Item Name</label>
+                  <input id="part_name" bind:value={formData.part_name} type="text" placeholder="e.g. Engine Kit" class="w-full bg-[#2b2b40] border border-gray-600 rounded p-2 text-white outline-none focus:border-blue-500 transition-colors"/>
+              </div>
+              <div>
+                  <label for="part_number" class="block text-xs font-bold text-gray-400 mb-1">Item No / SKU</label>
+                  <input id="part_number" bind:value={formData.part_number} type="text" placeholder="e.g. ENG-001" class="w-full bg-[#2b2b40] border border-gray-600 rounded p-2 text-white outline-none focus:border-blue-500 transition-colors"/>
+              </div>
+          </div>
 
-            <div class="grid grid-cols-2 gap-4">
-                <div>
-                    <label class="block text-xs font-bold text-gray-400 mb-1">Box / Package Type</label>
-                    <input bind:value={formData.box_type} type="text" placeholder="e.g. Carton A" class="w-full bg-[#2b2b40] border border-gray-600 rounded p-2 text-white outline-none"/>
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-gray-400 mb-1">Quantity</label>
-                    <input bind:value={formData.quantity_target} type="number" min="1" class="w-full bg-[#2b2b40] border border-gray-600 rounded p-2 text-white outline-none"/>
-                </div>
-            </div>
-        </div>
-
-        <div class="p-5 border-t border-gray-700 bg-[#252536] rounded-b-xl flex justify-end gap-3">
-            <button on:click={() => showModal = false} class="px-4 py-2 text-sm text-gray-400 hover:text-white">Cancel</button>
-            <button on:click={handleSubmit} disabled={isSubmitting} class="bg-blue-600 hover:bg-blue-500 px-6 py-2 rounded-lg text-sm font-bold text-white shadow-lg">
-                {isSubmitting ? "Saving..." : "Create Order"}
-            </button>
-        </div>
-    </div>
-</div>
+          <div class="grid grid-cols-2 gap-4">
+              <div>
+                  <label for="box_type" class="block text-xs font-bold text-gray-400 mb-1">Box / Package Type</label>
+                  <input id="box_type" bind:value={formData.box_type} type="text" placeholder="e.g. Carton A" class="w-full bg-[#2b2b40] border border-gray-600 rounded p-2 text-white outline-none focus:border-blue-500 transition-colors"/>
+              </div>
+              <div>
+                  <label for="qty" class="block text-xs font-bold text-gray-400 mb-1">Quantity</label>
+                  <input id="qty" bind:value={formData.quantity_target} type="number" min="1" class="w-full bg-[#2b2b40] border border-gray-600 rounded p-2 text-white outline-none focus:border-blue-500 transition-colors"/>
+              </div>
+          </div>
+      </form>
+  </Modal>
 {/if}
 
 <style>
