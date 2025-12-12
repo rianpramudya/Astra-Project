@@ -1,5 +1,5 @@
 <script>
-  import { onMount } from "svelte";
+  import { onMount, onDestroy } from "svelte";
   import { api } from "./lib/api";
 
   // --- COMPONENTS ---
@@ -19,7 +19,6 @@
   import Simulation from "./routes/Simulations.svelte";
 
   // --- 2. MASTER DATA (Folder MasterData) ---
-  // PASTIKAN PartDatabase SUDAH BENAR DI-IMPORT:
   import PartDatabase from "./routes/MasterData/PartDatabase.svelte";
   import ShippingBoxes from "./routes/MasterData/ShippingBoxes.svelte";
   import SegmenConfig from "./routes/MasterData/SegmenConfig.svelte";
@@ -35,7 +34,6 @@
 
   // --- 4. LIVE CONTAINERS (Folder LiveContainers) ---
   import ContainerList from "./routes/LiveContainers/ContainerList.svelte";
-  // File dengan simbol '&'
   import ViewsTracking3D from "./routes/LiveContainers/3DViews&Tracking.svelte";
 
   // --- 5. YELLOW LINE (Folder YellowLineMonitoring) ---
@@ -48,14 +46,44 @@
   let activePage = "dashboard";
   let currentUser = null;
 
+  // state untuk tanggal dan waktu realtime
+  let now = new Date();
+  let timer;
+
+  // format tanggal sesuai kebutuhan (misal: Friday, Dec 12, 2025)
+  function formatDate(date) {
+    return date.toLocaleDateString("en-US", {
+      weekday: "long",
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+    }); // pola ini rekomendasi umum untuk format tanggal yang jelas.[web:42][web:48]
+  }
+
+  // kalau ingin jam juga, bisa pakai toLocaleTimeString
+  function formatTime(date) {
+    return date.toLocaleTimeString("en-US", {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+    }); // penggunaan toLocaleTimeString mirip toLocaleDateString.[web:45]
+  }
+
   onMount(() => {
     const savedUser = localStorage.getItem("user");
     if (savedUser) {
       currentUser = JSON.parse(savedUser);
       isLoggedIn = true;
-      // Jika user sudah login, defaultkan ke 'part-database' untuk pengujian
-      // activePage = 'part-database';
     }
+
+    // update waktu setiap detik supaya header realtime
+    timer = setInterval(() => {
+      now = new Date();
+    }, 1000);
+  });
+
+  onDestroy(() => {
+    if (timer) clearInterval(timer);
   });
 
   // Handler Login dari Child Component
@@ -64,8 +92,8 @@
     isLoading = true;
     try {
       const user = await api.login(email, password);
-      // Simulasi delay login
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      // masih boleh simulasikan sedikit delay UX, tapi ini bukan dummy data; hanya delay visual
+      await new Promise((resolve) => setTimeout(resolve, 300));
 
       currentUser = user;
       localStorage.setItem("user", JSON.stringify(user));
@@ -133,8 +161,13 @@
             <div class="flex items-center gap-3 px-4 border-r border-white/10">
               <Calendar size={18} class="text-toyota-red" />
               <div class="text-sm">
-                <div class="font-bold text-white">October 22, 2024</div>
-                <div class="text-xs text-gray-400">System Online</div>
+                <!-- ganti dummy date dengan real time -->
+                <div class="font-bold text-white">
+                  {formatDate(now)}
+                </div>
+                <div class="text-xs text-gray-400">
+                  {formatTime(now)} · System Online
+                </div>
               </div>
             </div>
             <div class="flex items-center gap-3 px-4">
@@ -212,7 +245,9 @@
                 <h3 class="text-3xl font-bold text-white mb-3 capitalize">
                   {activePage.replace(/-/g, " ")}
                 </h3>
-                <p class="text-base text-gray-500">Module Under Construction</p>
+                <p class="text-base text-gray-500">
+                  Module Under Construction
+                </p>
               </div>
             {/if}
           </div>
@@ -227,7 +262,6 @@
     background-color: #050505;
   }
   .glass-card-premium {
-    /* Style tetap seperti sebelumnya */
     background: rgba(20, 20, 25, 0.6);
     backdrop-filter: blur(24px);
     border: 1px solid rgba(255, 255, 255, 0.08);
