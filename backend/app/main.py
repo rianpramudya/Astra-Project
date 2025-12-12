@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 # Import modul API
 from app.api import (
     assets, containers, simulation, auth, kpi, boxes, 
-    segment_patterns, packing_status, picking_status, simulation_3d, container_3d, shipment_headers, item_mapping
+    segment_patterns, packing_status, picking_status, simulation_3d, container_3d, shipment_headers, item_mapping, picking_instruction, packing_instruction
 )
 
 from app.database.db import init_db 
@@ -44,7 +44,9 @@ app.include_router(auth.router, prefix="/api/auth", tags=["Auth"])
 app.include_router(assets.router, prefix="/api/assets", tags=["Assets"]) 
 app.include_router(containers.router, prefix="/api/containers", tags=["Containers"])
 app.include_router(shipment_headers.router, prefix="/api/shipment-headers", tags=["Shipment Headers"])
-app.include_router(item_mapping.router, prefix="/api/item-mappings", tags=["Item Mappings"]) # <--- Tambahkan ini
+app.include_router(item_mapping.router, prefix="/api/item-mappings", tags=["Item Mappings"])
+app.include_router(picking_instruction.router, prefix="/api/picking-instructions", tags=["Picking Instructions"])
+app.include_router(packing_instruction.router, prefix="/api/packing-instructions", tags=["Packing Instructions"])
 
 # Update prefix untuk Picking Status
 app.include_router(picking_status.router, prefix="/api/picking-status", tags=["Picking Status"]) 

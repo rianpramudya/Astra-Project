@@ -1,6 +1,6 @@
-# /Users/rianpramudyaamanda/Documents/ComputingProject/astraProject/backend/app/api/__init__.py
+# backend/app/api/__init__.py
 
-from app.api import (
+from . import (
     assets,
     auth,
     boxes,
@@ -13,5 +13,7 @@ from app.api import (
     simulation_3d,
     container_3d,
     shipment_headers,
-    item_mapping
+    item_mapping,
+    picking_instruction,
+    packing_instruction,
 )

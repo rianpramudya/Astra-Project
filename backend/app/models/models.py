@@ -445,3 +445,71 @@ class ItemMapping(Base):
 
     # Relasi balik ke Arrangement
     arrangement = relationship("ContainerArrangement", back_populates="mappings")
+
+class PickingInstruction(Base):
+    """
+    Tabel Transaksi/Instruksi Picking.
+    Menyimpan perintah kerja: Apa yang diambil, Berapa banyak, Di mana.
+    """
+    __tablename__ = "picking_instructions"
+
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
+    
+    # Identitas Instruksi
+    instruction_code = Column(String(50), unique=True, nullable=False) # e.g. "PICK-2023-001"
+    
+    # Relasi ke Lokasi Kerja (Picking Line Master)
+    picking_line_id = Column(PG_UUID(as_uuid=True), ForeignKey("picking_lines.id"), nullable=True)
+    
+    # Detail Barang
+    part_number = Column(String(100), nullable=False)
+    part_name = Column(String(200), nullable=True)
+    quantity_target = Column(Integer, default=1)
+    quantity_picked = Column(Integer, default=0)
+    
+    # Status Workflow
+    status = Column(String(50), default="Pending") # Pending, In Progress, Completed, Cancelled
+    priority = Column(String(20), default="Normal") # Low, Normal, High
+    
+    # Timestamp
+    scheduled_date = Column(DateTime(timezone=True), default=func.now())
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=func.now())
+
+    # Relasi
+    picking_line = relationship("PickingLine")
+
+class PackingInstruction(Base):
+    """
+    Tabel Instruksi Packing (Work Order).
+    Menyimpan perintah: Barang apa, Box tipe apa, Di Line mana.
+    """
+    __tablename__ = "packing_instructions"
+
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
+    
+    # Identitas Instruksi
+    instruction_code = Column(String(50), unique=True, nullable=False) # e.g. "PACK-2023-001"
+    
+    # Relasi ke Lokasi Kerja (Packing Line Master)
+    packing_line_id = Column(PG_UUID(as_uuid=True), ForeignKey("packing_lines.id"), nullable=True)
+    
+    # Detail Barang & Kemasan
+    part_number = Column(String(100), nullable=False)
+    part_name = Column(String(200), nullable=True)
+    box_type = Column(String(50), nullable=True) # e.g. "Carton A", "Wooden Crate"
+    
+    quantity_target = Column(Integer, default=1)
+    quantity_packed = Column(Integer, default=0)
+    
+    # Status Workflow
+    status = Column(String(50), default="Pending") # Pending, Packing, Completed
+    priority = Column(String(20), default="Normal") # Normal, High
+    
+    # Timestamp
+    scheduled_date = Column(DateTime(timezone=True), default=func.now())
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=func.now())
+
+    # Relasi
+    packing_line = relationship("PackingLine")

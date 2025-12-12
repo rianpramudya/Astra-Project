@@ -44,7 +44,7 @@ export const api = {
   deleteAsset: (assetId) => jsonFetch(`/assets/${assetId}`, "DELETE"),
 
   // --- CONTAINERS ---
-  getContainers: () => jsonFetch("/containers"), // Konsisten tanpa slash
+  getContainers: () => jsonFetch("/containers"),
   createContainer: (data) => jsonFetch("/containers", "POST", data),
   updateContainer: (id, data) => jsonFetch(`/containers/${id}`, "PUT", data),
   deleteContainer: (id) => jsonFetch(`/containers/${id}`, "DELETE"),
@@ -62,7 +62,7 @@ export const api = {
     jsonFetch(`/segment-patterns/${id}`, "PUT", data),
   deleteSegmentPattern: (id) => jsonFetch(`/segment-patterns/${id}`, "DELETE"),
 
-  // --- PICKING STATUS ---
+  // --- PICKING STATUS (MASTER DATA & MONITORING) ---
   getPickingLines: () => jsonFetch("/picking-status/"),
   createPickingLine: (data) => jsonFetch("/picking-status/", "POST", data),
   updatePickingLine: (id, data) =>
@@ -70,7 +70,7 @@ export const api = {
   deletePickingLine: (id) => jsonFetch(`/picking-status/${id}`, "DELETE"),
   getPickingDashboard: () => jsonFetch("/picking-status/dashboard/status"),
 
-  // --- PACKING STATUS ---
+  // --- PACKING STATUS (MASTER DATA & MONITORING) ---
   getPackingLines: () => jsonFetch("/packing-status/"),
   createPackingLine: (data) => jsonFetch("/packing-status/", "POST", data),
   updatePackingLine: (id, data) =>
@@ -82,24 +82,17 @@ export const api = {
   getArrangements: () => jsonFetch("/simulation-3d/"),
   getArrangementDetail: (id) => jsonFetch(`/simulation-3d/${id}`),
   createArrangement: (data) => jsonFetch("/simulation-3d/", "POST", data),
-
-  // [BARU] Tambahkan ini untuk Edit
   updateArrangement: (id, data) =>
     jsonFetch(`/simulation-3d/${id}`, "PUT", data),
-
-  // [BARU] Tambahkan ini untuk Hapus satu Plan utuh
   deleteArrangement: (id) => jsonFetch(`/simulation-3d/${id}`, "DELETE"),
-
-  // (Opsional) Tetapkan ini jika backend Anda mendukung hapus per-baris item
   deleteArrangementItem: (itemId) =>
     jsonFetch(`/simulation-3d/items/${itemId}`, "DELETE"),
 
-  // [BARU] Menjalankan simulasi (mengirim daftar part ke backend)
-  // Ini menghubungkan Frontend dengan endpoint run_simulation_logic di Python
+  // --- SIMULATION LOGIC ---
   runSimulationLogic: (arrangementId, items) => 
       jsonFetch(`/simulation-3d/${arrangementId}/run`, "POST", { items }),
 
-  // --- SIMULATION RUN (Logic Algoritma Lama/Lainnya) ---
+  // --- SIMULATION RESULTS (Legacy/Other) ---
   runSimulation: (containerId, assetIds) =>
     jsonFetch("/simulation/fit", "POST", {
       container_id: containerId,
@@ -113,22 +106,30 @@ export const api = {
   getContainer3DView: (id) => jsonFetch(`/container-3d/${id}`),
 
   // --- SHIPMENT HEADERS ---
-  // Note: Prefix backend di main.py adalah "/api/shipments"
   getShipmentHeaders: () => jsonFetch("/shipments/"),
   createShipmentHeader: (data) => jsonFetch("/shipments/", "POST", data),
   deleteShipmentHeader: (id) => jsonFetch(`/shipments/${id}`, "DELETE"),
-
-  // [BARU] GENERATE DARI SIMULASI
   generateShipmentFromSimulation: (arrangementId) =>
     jsonFetch(`/shipments/generate/${arrangementId}`, "POST"),
 
-  // --- HISTORY LOGS (Perbaikan) ---
-  // Menggunakan jsonFetch agar konsisten & auth otomatis tertangani
+  // --- HISTORY LOGS ---
   getSimulationRuns: () => jsonFetch("/simulation-3d/"),
 
   // --- ITEM MAPPINGS (HISTORY) ---
   getItemMappings: (search = "") => jsonFetch(`/item-mappings/?search=${search}&limit=50`),
-  
-  // Fungsi helper untuk generate dummy data (opsional)
   generateDummyMapping: (arrId) => jsonFetch(`/item-mappings/generate-dummy/${arrId}`, "POST"),
+
+  // --- PICKING INSTRUCTIONS (HISTORY) ---
+  getPickingInstructions: () => jsonFetch("/picking-instructions/"),
+  createPickingInstruction: (data) => jsonFetch("/picking-instructions/", "POST", data),
+  updatePickingStatus: (id, status) => jsonFetch(`/picking-instructions/${id}/status?status=${status}`, "PUT"),
+  deletePickingInstruction: (id) => jsonFetch(`/picking-instructions/${id}`, "DELETE"),
+  generateDummyPicking: () => jsonFetch("/picking-instructions/generate-dummy", "POST"),
+  
+  // --- PACKING INSTRUCTIONS (HISTORY) ---
+  getPackingInstructions: () => jsonFetch("/packing-instructions/"),
+  createPackingInstruction: (data) => jsonFetch("/packing-instructions/", "POST", data),
+  updatePackingStatus: (id, status) => jsonFetch(`/packing-instructions/${id}/status?status=${status}`, "PUT"),
+  deletePackingInstruction: (id) => jsonFetch(`/packing-instructions/${id}`, "DELETE"),
+  generateDummyPacking: () => jsonFetch("/packing-instructions/generate-dummy", "POST"),
 };
