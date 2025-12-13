@@ -89,8 +89,8 @@ export const api = {
     jsonFetch(`/simulation-3d/items/${itemId}`, "DELETE"),
 
   // --- SIMULATION LOGIC ---
-  runSimulationLogic: (arrangementId, items) => 
-      jsonFetch(`/simulation-3d/${arrangementId}/run`, "POST", { items }),
+  runSimulationLogic: (arrangementId, items) =>
+    jsonFetch(`/simulation-3d/${arrangementId}/run`, "POST", { items }),
 
   // --- SIMULATION RESULTS (Legacy/Other) ---
   runSimulation: (containerId, assetIds) =>
@@ -102,12 +102,53 @@ export const api = {
     jsonFetch(`/simulation/${sessionId}/results`),
 
   // --- CONTAINER 3D VIEW ---
-  getContainersFor3D: () => jsonFetch("/containers"),
+  getContainersFor3D: () => jsonFetch("/container-3d/containers-for-3d"),
   getContainer3DView: (id) => jsonFetch(`/container-3d/${id}`),
+
+  // ==================== ✅ CRUD BOX PLACEMENTS (BARU) ====================
+  
+  /**
+   * Tambah box manual ke container
+   * @param {Object} data - { container_id, asset_id, x, y, z, length, width, height, rotation }
+   * @returns {Promise<{success: boolean, message: string, placement_id: string}>}
+   */
+  addBoxToContainer: (data) =>
+    jsonFetch("/container-3d/placements", "POST", data),
+
+  /**
+   * Update posisi/rotasi box yang sudah ada
+   * @param {string} placementId - UUID placement
+   * @param {Object} data - { x?, y?, z?, rotation?, segment_id? }
+   * @returns {Promise<{success: boolean, message: string}>}
+   */
+  updateBoxPosition: (placementId, data) =>
+    jsonFetch(`/container-3d/placements/${placementId}`, "PUT", data),
+
+  /**
+   * Hapus box dari container
+   * @param {string} placementId - UUID placement
+   * @returns {Promise<{success: boolean, message: string}>}
+   */
+  deleteBoxFromContainer: (placementId) =>
+    jsonFetch(`/container-3d/placements/${placementId}`, "DELETE"),
+
+  /**
+   * Get list asset yang bisa ditambahkan ke container
+   * @param {string} search - Search query (optional)
+   * @returns {Promise<Array<{id, asset_tag, name, length, width, height, weight, type}>>}
+   */
+  getAvailableAssets: (search = "") => {
+    const endpoint = search
+      ? `/container-3d/assets/available?limit=100&search=${encodeURIComponent(search)}`
+      : "/container-3d/assets/available?limit=100";
+    return jsonFetch(endpoint);
+  },
+
+  // ==================== END CRUD BOX PLACEMENTS ====================
 
   // --- SHIPMENT HEADERS (UPDATED) ---
   // The backend prefix is "/shipment-headers", so we must use that here.
-  getShipmentHeaders: () => jsonFetch("/shipment-headers"), 
+  getShipmentHeaders: () => jsonFetch("/shipment-headers"),
   createShipmentHeader: (data) => jsonFetch("/shipment-headers", "POST", data),
   deleteShipmentHeader: (id) => jsonFetch(`/shipment-headers/${id}`, "DELETE"),
   generateShipmentFromSimulation: (arrangementId) =>
@@ -117,20 +158,69 @@ export const api = {
   getSimulationRuns: () => jsonFetch("/simulation-3d/"),
 
   // --- ITEM MAPPINGS (HISTORY) ---
-  getItemMappings: (search = "") => jsonFetch(`/item-mappings/?search=${search}&limit=50`),
-  generateDummyMapping: (arrId) => jsonFetch(`/item-mappings/generate-dummy/${arrId}`, "POST"),
+  getItemMappings: (search = "") =>
+    jsonFetch(`/item-mappings/?search=${search}&limit=50`),
+  generateDummyMapping: (arrId) =>
+    jsonFetch(`/item-mappings/generate-dummy/${arrId}`, "POST"),
 
   // --- PICKING INSTRUCTIONS (HISTORY) ---
   getPickingInstructions: () => jsonFetch("/picking-instructions/"),
-  createPickingInstruction: (data) => jsonFetch("/picking-instructions/", "POST", data),
-  updatePickingStatus: (id, status) => jsonFetch(`/picking-instructions/${id}/status?status=${status}`, "PUT"),
-  deletePickingInstruction: (id) => jsonFetch(`/picking-instructions/${id}`, "DELETE"),
-  generateDummyPicking: () => jsonFetch("/picking-instructions/generate-dummy", "POST"),
-  
+  createPickingInstruction: (data) =>
+    jsonFetch("/picking-instructions/", "POST", data),
+  updatePickingStatus: (id, status) =>
+    jsonFetch(`/picking-instructions/${id}/status?status=${status}`, "PUT"),
+  deletePickingInstruction: (id) =>
+    jsonFetch(`/picking-instructions/${id}`, "DELETE"),
+  generateDummyPicking: () =>
+    jsonFetch("/picking-instructions/generate-dummy", "POST"),
+
   // --- PACKING INSTRUCTIONS (HISTORY) ---
   getPackingInstructions: () => jsonFetch("/packing-instructions/"),
-  createPackingInstruction: (data) => jsonFetch("/packing-instructions/", "POST", data),
-  updatePackingStatus: (id, status) => jsonFetch(`/packing-instructions/${id}/status?status=${status}`, "PUT"),
-  deletePackingInstruction: (id) => jsonFetch(`/packing-instructions/${id}`, "DELETE"),
-  generateDummyPacking: () => jsonFetch("/packing-instructions/generate-dummy", "POST"),
+  createPackingInstruction: (data) =>
+    jsonFetch("/packing-instructions/", "POST", data),
+  updatePackingStatus: (id, status) =>
+    jsonFetch(`/packing-instructions/${id}/status?status=${status}`, "PUT"),
+  deletePackingInstruction: (id) =>
+    jsonFetch(`/packing-instructions/${id}`, "DELETE"),
+  generateDummyPacking: () =>
+    jsonFetch("/packing-instructions/generate-dummy", "POST"),
+
+  // ==================== ✅ PART ASSIGNMENT (BARU) ====================
+  
+  /**
+   * Tambah part ke container item dengan target segment
+   * @param {string} itemId - UUID container_item
+   * @param {Object} data - { asset_id, target_segment, quantity, priority }
+   * @returns {Promise<Object>}
+   */
+  addPartToContainerItem: (itemId, data) =>
+    jsonFetch(`/simulation-3d/items/${itemId}/parts`, "POST", data),
+
+  /**
+   * Get list parts yang di-assign ke container item
+   * @param {string} itemId - UUID container_item
+   * @returns {Promise<Array>}
+   */
+  getPartsInContainerItem: (itemId) =>
+    jsonFetch(`/simulation-3d/items/${itemId}/parts`),
+
+  /**
+   * Update part assignment (segment, quantity, priority)
+   * @param {string} partId - UUID part assignment
+   * @param {Object} data - { target_segment?, quantity?, priority? }
+   * @returns {Promise<Object>}
+   */
+  updatePartAssignment: (partId, data) =>
+    jsonFetch(`/simulation-3d/parts/${partId}`, "PUT", data),
+
+  /**
+   * Hapus part dari container item
+   * @param {string} partId - UUID part assignment
+   * @returns {Promise<null>}
+   */
+  deletePartAssignment: (partId) =>
+    jsonFetch(`/simulation-3d/parts/${partId}`, "DELETE"),
+
+  // ==================== END PART ASSIGNMENT ====================
 };
+

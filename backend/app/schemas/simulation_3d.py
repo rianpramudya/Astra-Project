@@ -5,48 +5,108 @@ from typing import List, Optional
 from uuid import UUID
 from datetime import datetime
 
+
+# ==================== BASE SCHEMAS ====================
+
 class ContainerItemBase(BaseModel):
+    """Base schema untuk Container Item"""
     destination: str
     renban_no: str
+    
+    # Optional fields
     sa: Optional[str] = None
     container_size: Optional[str] = "40 HC"
     booking_no: Optional[str] = None
-    
-    # Input ID untuk Relasi
-    container_id: Optional[UUID] = None # ID Container Fisik
-    pattern_id: Optional[UUID] = None   # ID Pattern
-    
     start_time: Optional[str] = None
     t_t: Optional[int] = 0
     cumm: Optional[int] = 0
+    
+    # Relations (optional karena bisa null)
+    container_id: Optional[UUID] = None
+    pattern_id: Optional[UUID] = None
+    
+    # Position untuk ordering (auto-increment jika tidak diisi)
+    position: Optional[int] = 0
 
-class ContainerItemCreate(ContainerItemBase):
+
+# ==================== SIMULATION PART SCHEMAS ====================
+
+class SimulationPartBase(BaseModel):
+    """Base schema untuk Simulation Part"""
+    asset_id: UUID
+    target_segment: str = "A"  # Default segment A
+    quantity: int = 1
+    priority: int = 0
+
+
+class SimulationPartCreate(SimulationPartBase):
+    """Schema untuk create part"""
     pass
 
+
+class SimulationPartRead(SimulationPartBase):
+    """Schema untuk read part dengan relasi"""
+    id: UUID
+    container_item_id: UUID
+    
+    # Display fields (dari relasi)
+    asset_tag: Optional[str] = None
+    asset_name: Optional[str] = None
+    asset_dimensions: Optional[str] = None  # "80x45x38"
+    
+    model_config = ConfigDict(from_attributes=True)
+
+
+class SimulationPartUpdate(BaseModel):
+    """Schema untuk update part"""
+    target_segment: Optional[str] = None
+    quantity: Optional[int] = None
+    priority: Optional[int] = None
+
+
+# ==================== CONTAINER ITEM SCHEMAS ====================
+
+class ContainerItemCreate(ContainerItemBase):
+    # ✅ TAMBAHAN: Terima list parts saat create/update item
+    simulation_parts: List[SimulationPartCreate] = []
+
+
 class ContainerItemRead(ContainerItemBase):
+    """Schema untuk read container item dengan relasi"""
     id: UUID
     arrangement_id: UUID
     
-    # Field Tambahan untuk Display UI (Nama Container & Nama Pattern)
-    container_code: Optional[str] = None # Dari relasi container
-    pattern_name: Optional[str] = None   # Dari relasi pattern
+    # Display fields dari relasi
+    container_code: Optional[str] = None
+    pattern_name: Optional[str] = None
     
     si_no: Optional[str] = None
     seal_no: Optional[str] = None
     tare: Optional[float] = None
     
+    # ✅ TAMBAHAN: List parts yang assigned ke container ini
+    simulation_parts: List[SimulationPartRead] = []
+    
     model_config = ConfigDict(from_attributes=True)
 
+
+# ==================== ARRANGEMENT SCHEMAS ====================
+
 class ArrangementBase(BaseModel):
-    name: Optional[str] = "New Simulation"
-    total_containers: int = 0
-    total_destinations: int = 0
+    """Base schema untuk Arrangement"""
+    name: str
+
 
 class ArrangementCreate(ArrangementBase):
-    items: List[ContainerItemCreate] = []
+    """Schema untuk create arrangement"""
+    items: List[ContainerItemCreate]
+
 
 class ArrangementRead(ArrangementBase):
+    """Schema untuk read arrangement dengan semua relasi"""
     id: UUID
+    total_containers: int
+    total_destinations: int
     created_at: datetime
     items: List[ContainerItemRead] = []
     

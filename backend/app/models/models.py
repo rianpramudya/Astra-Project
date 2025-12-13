@@ -1,12 +1,12 @@
 from sqlalchemy import Column, String, DateTime, Enum, Integer, Boolean, Float, Text, ForeignKey
-from sqlalchemy.dialects.postgresql import UUID as PG_UUID, JSONB # PG_UUID is the alias used throughout
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID, JSONB
 from sqlalchemy.sql import func
 from sqlalchemy.orm import relationship
 import enum
-from uuid import uuid4 # Import uuid4 for default values
+from uuid import uuid4
 from app.database.db import Base
 
-# ================= ENUMS (Sesuai PRD) ===================
+# ================= ENUMS ===================
 class UserRole(str, enum.Enum):
     admin = "admin"
     operator = "operator"
@@ -72,12 +72,11 @@ class Asset(Base):
     name = Column(String(200))
     sku = Column(String(100), index=True)
     description = Column(Text)
-    # Dimensi & Berat (PENTING untuk Simulasi 3D Sesuai PRD)
     weight = Column(Float, default=0.0)
     length = Column(Float, default=0.0)
     width = Column(Float, default=0.0)
     height = Column(Float, default=0.0)
-    meta_data = Column(JSONB, default={}) # Menyimpan Commodity, P1, P2, MU, PackingLine, dll
+    meta_data = Column(JSONB, default={})
     category_id = Column(PG_UUID(as_uuid=True), ForeignKey("asset_categories.id"), nullable=True)
     owner_id = Column(PG_UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
     status = Column(Enum(AssetStatus), default=AssetStatus.registered)
@@ -98,52 +97,42 @@ class AssetIdentifier(Base):
 class Container(Base):
     __tablename__ = "containers"
     id = Column(PG_UUID(as_uuid=True), primary_key=True, default=func.gen_random_uuid())
-    # Sesuai Mockup: Container Type (misal: "40 HC", "20 HC")
     code = Column(String(80), unique=True, nullable=False, index=True)
     type = Column(String(40), default="20ft")
     
-    # Inner Dimensions (Sudah ada, tapi pastikan Float)
     inner_length = Column(Float, nullable=False, default=0.0)
     inner_width = Column(Float, nullable=False, default=0.0)
     inner_height = Column(Float, nullable=False, default=0.0)
-
-    # --- TAMBAHAN BARU (Sesuai Mockup Outer) ---
+    
     outer_length = Column(Float, default=0.0)
     outer_width = Column(Float, default=0.0)
     outer_height = Column(Float, default=0.0)
-    # --------------------------------------------
-
+    
     max_weight = Column(Float, nullable=True)
     status = Column(String(50), default="empty")
     created_at = Column(DateTime(timezone=True), default=func.now())
-    # Tambahkan Updated At agar rapi
     updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now())
-
-    # --- [TAMBAHKAN BARIS INI] RELASI BALIK KE ITEMS ---
-    # Agar kita bisa tahu container ini dipakai di item mana saja
-    # Gunakan string "ContainerItem" karena class-nya didefinisikan di bawah
+    
+    # --- RELASI LENGKAP ---
     container_items = relationship("ContainerItem", back_populates="container")
+    
+    # [WAJIB UNTUK 3D VIEW] Agar container bisa akses segments & box placements
+    segments = relationship("Segment", back_populates="container", cascade="all, delete-orphan")
+    box_placements = relationship("ContainerBoxPlacement", back_populates="container", cascade="all, delete-orphan")
 
-# ================= BOX / PACKAGING MASTER (BARU) ===================
+# ================= BOX / PACKAGING MASTER ===================
 class Box(Base):
-    """Model untuk master data Shipping Box atau Packaging"""
     __tablename__ = "boxes"
     id = Column(PG_UUID(as_uuid=True), primary_key=True, default=func.gen_random_uuid())
     code = Column(String(80), unique=True, nullable=False, index=True)
     name = Column(String(100), nullable=True)
-    type = Column(String(40), default="carton") # Misalnya: carton, pallet, wooden_crate
-    
-    # Inner Dimensions (Sudah ada)
+    type = Column(String(40), default="carton")
     inner_length = Column(Float, nullable=False)
     inner_width = Column(Float, nullable=False)
     inner_height = Column(Float, nullable=False)
-    
-    # --- TAMBAHAN BARU (Outer Dimensions) ---
     outer_length = Column(Float, default=0.0)
     outer_width = Column(Float, default=0.0)
     outer_height = Column(Float, default=0.0)
-    # ----------------------------------------
-
     max_weight = Column(Float, nullable=True)
     status = Column(String(50), default="available")
     meta_data = Column(JSONB, default={})
@@ -151,74 +140,55 @@ class Box(Base):
     created_at = Column(DateTime(timezone=True), default=func.now())
     updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now())
 
-# ================= SEGMENT PATTERN MASTER (BARU) ===================
+# ================= SEGMENT PATTERN MASTER ===================
 class SegmentPattern(Base):
-    """
-    Master Data untuk Pola Pengisian Segmen (Segment Config).
-    Menyimpan konfigurasi standar pengisian segmen dalam kontainer.
-    Kolom dinamis (Pattern 1 - Pattern 7) disimpan dalam bentuk JSON.
-    """
     __tablename__ = "segment_patterns"
     id = Column(PG_UUID(as_uuid=True), primary_key=True, default=func.gen_random_uuid())
-    name = Column(String(100), nullable=False, unique=True) # Misal: "P1-Standard"
-    
-    # Kita simpan konfigurasi segmen sebagai JSON.
-    # Format: ["P1", "2UL", "MU", "-", "-", "-", "-"] (Array 7 elemen)
+    name = Column(String(100), nullable=False, unique=True)
     pattern_config = Column(JSONB, default=[])
-    
     description = Column(Text, nullable=True)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), default=func.now())
     updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now())
+    
+    # Relasi Balik (Penting untuk menghindari InvalidRequestError)
+    container_items = relationship("ContainerItem", back_populates="pattern")
 
-# ================= PICKING INSTRUCTION AREA MASTER & YELLOW LINE ===================
+# ================= PICKING INSTRUCTION AREA MASTER ===================
 class PickingLine(Base):
-    """
-    Master Data untuk Picking Instruction Area.
-    """
     __tablename__ = "picking_lines"
     id = Column(PG_UUID(as_uuid=True), primary_key=True, default=func.gen_random_uuid())
     code = Column(String(50), nullable=False, unique=True, index=True)
     description = Column(String(200), nullable=True)
-    
-    # TAMBAHAN BARU: Category S, M, L, XL
     category = Column(String(20), nullable=False, default="M")
-    
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime(timezone=True), default=func.now())
     updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now())
 
-# ================= PACKING LINE & PACKING STATUS===================
+# ================= PACKING LINE ===================
 class PackingLine(Base):
-    """
-    Master Data untuk Packing Line Configuration.
-    Menyimpan definisi Line packing (e.g. Line 1 - S, Line 2 - M).
-    """
     __tablename__ = "packing_lines"
     id = Column(PG_UUID(as_uuid=True), primary_key=True, default=func.gen_random_uuid())
-    code = Column(String(50), nullable=False, unique=True, index=True) # e.g. "PL-S-01"
-    name = Column(String(100), nullable=False) # e.g. "Line 1"
-    category = Column(String(20), nullable=False) # S, M, L, XL
-    
-    # Kapasitas atau status aktif
+    code = Column(String(50), nullable=False, unique=True, index=True)
+    name = Column(String(100), nullable=False)
+    category = Column(String(20), nullable=False)
     is_active = Column(Boolean, default=True)
-    meta_data = Column(JSONB, default={}) # Bisa simpan config tambahan
-    
+    meta_data = Column(JSONB, default={})
     created_at = Column(DateTime(timezone=True), default=func.now())
     updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now())
 
+# ================= SEGMENTS (3D Framework) ===================
 class Segment(Base):
-    """Tabel Segmen A-H untuk Visualisasi 3D"""
     __tablename__ = "segments"
     id = Column(PG_UUID(as_uuid=True), primary_key=True, default=func.gen_random_uuid())
     container_id = Column(PG_UUID(as_uuid=True), ForeignKey("containers.id"), nullable=False)
-    name = Column(String(10), nullable=False) # A, B, C...
+    name = Column(String(10), nullable=False)
     fill_percentage = Column(Float, default=0.0)
     weight_balance = Column(Float, default=0.0)
     meta_data = Column(JSONB, default={})
 
-    # relasi balik ke Container (opsional, tapi berguna)
-    # container = relationship("Container", backref="segments") # Ini dihapus karena container sudah punya backref "segments"
+    # [FIX] Relasi balik ke Container
+    container = relationship("Container", back_populates="segments")
 
 # ================= LOCATION & TRACKING ===================
 class Location(Base):
@@ -264,7 +234,6 @@ class SimulationSession(Base):
     status = Column(String(50), default="draft")
 
 class SimulationRun(Base):
-    """History Hasil Simulasi"""
     __tablename__ = "simulation_runs"
     id = Column(PG_UUID(as_uuid=True), primary_key=True, default=func.gen_random_uuid())
     user_id = Column(PG_UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
@@ -324,192 +293,140 @@ class MiddlewareEvent(Base):
     timestamp = Column(DateTime(timezone=True), default=func.now())
 
 class ContainerArrangement(Base):
-    """
-    Header untuk Simulasi Container Arrangement (Rencana Pengiriman).
-    Sekarang terhubung ke Container Fisik dan Segment Pattern.
-    """
     __tablename__ = "container_arrangements"
     id = Column(PG_UUID(as_uuid=True), primary_key=True, default=func.gen_random_uuid())
-    name = Column(String(200), nullable=True) # Optional Name (e.g. "Plan TPCAP 01")
-    
+    name = Column(String(200), nullable=True)
     total_containers = Column(Integer, default=0)
     total_destinations = Column(Integer, default=0)
-    
     created_by = Column(PG_UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
     created_at = Column(DateTime(timezone=True), default=func.now())
     updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now())
-
+    
     mappings = relationship("ItemMapping", back_populates="arrangement", cascade="all, delete-orphan")
-
-    # --- RELASI ITEM ---
     items = relationship("ContainerItem", back_populates="arrangement", cascade="all, delete-orphan")
 
-
 class ContainerItem(Base):
-    """
-    Detail Item dalam Container Arrangement.
-    Ini merepresentasikan SATU KONTAINER dalam sebuah rencana pengiriman.
-    """
     __tablename__ = "container_items"
     id = Column(PG_UUID(as_uuid=True), primary_key=True, default=func.gen_random_uuid())
-    
-    # Relasi ke Header Arrangement
     arrangement_id = Column(PG_UUID(as_uuid=True), ForeignKey("container_arrangements.id"), nullable=False)
-    
-    # Info Dasar
-    destination = Column(String(100), nullable=False) # Dest. (TPCAP, TMV)
-    renban_no = Column(String(100), nullable=False)   # Renban No. (SPD1)
-    sa = Column(String(100), nullable=True)           # SA (ONE, EGN)
-    container_size = Column(String(50), nullable=True) # Cont. Size (40 HC) - Manual Input
-    booking_no = Column(String(100), nullable=True)    # Booking No.
-
-    # --- RELASI UTAMA (INTEGRASI BARU) ---
-    # 1. Container Fisik (Opsional, user bisa pilih nanti)
+    destination = Column(String(100), nullable=False)
+    renban_no = Column(String(100), nullable=False)
+    sa = Column(String(100), nullable=True)
+    container_size = Column(String(50), nullable=True)
+    booking_no = Column(String(100), nullable=True)
     container_id = Column(PG_UUID(as_uuid=True), ForeignKey("containers.id"), nullable=True)
-    
-    # 2. Segment Pattern (Opsional, user harus pilih saat Add Container)
     pattern_id = Column(PG_UUID(as_uuid=True), ForeignKey("segment_patterns.id"), nullable=True)
-
-    # Vanning Plan Data
-    start_time = Column(String(20), nullable=True)    # 22:50
-    t_t = Column(Integer, default=0)                  # T/T
-    cumm = Column(Integer, default=0)                 # CUMM
-    
-    # Hasil Realisasi (Container No, Seal, SI)
-    # container_no (String manual) dihapus/diganti logic relasi container_id,
-    # tapi kita keep dulu untuk backward compatibility jika user ngetik manual.
+    start_time = Column(String(20), nullable=True)
+    t_t = Column(Integer, default=0)
+    cumm = Column(Integer, default=0)
+    position = Column(Integer, default=0, nullable=False)
     container_no_manual = Column(String(100), nullable=True)
-    
     si_no = Column(String(100), nullable=True)
     seal_no = Column(String(100), nullable=True)
     tare = Column(Float, nullable=True)
-    
     created_at = Column(DateTime(timezone=True), default=func.now())
-
-    # Relasi SQLAlchemy
+    
     arrangement = relationship("ContainerArrangement", back_populates="items")
-    container = relationship("Container")   # Load data Container Fisik
-    pattern = relationship("SegmentPattern") # Load data Pattern
+    container = relationship("Container", back_populates="container_items")
+    pattern = relationship("SegmentPattern", back_populates="container_items")
+    simulation_parts = relationship("ContainerSimulationPart", back_populates="container_item", cascade="all, delete-orphan", lazy="selectin")
 
-# ================= SHIPMENT HEADER (BARU - SESUAI MOCKUP) ===================
 class ShipmentHeader(Base):
-    """
-    Tabel Header Pengiriman (Manifest) Sesuai Mockup.
-    Menyimpan data manifest pengiriman ke berbagai tujuan.
-    """
     __tablename__ = "shipment_headers"
-    
     id = Column(PG_UUID(as_uuid=True), primary_key=True, default=func.gen_random_uuid())
-    
-    # Kolom Utama Sesuai Tabel di Mockup
-    header_id = Column(String(100), unique=True, index=True, nullable=False) # e.g. HD-43ER23WD
-    destination = Column(String(200), nullable=False) # e.g. Port of Manila
-    lead_time = Column(DateTime(timezone=True), nullable=True) # e.g. 28-01-2025
-    volume = Column(Float, default=0.0) # e.g. 2.39
-    
-    # Kolom Tambahan di Mockup
-    shipping_box_suggestion = Column(String(100), nullable=True, default="-") # Kolom paling kanan
-    
-    # Statistik untuk Stat Cards (Cards Hitam di Atas UI)
+    header_id = Column(String(100), unique=True, index=True, nullable=False)
+    destination = Column(String(200), nullable=False)
+    lead_time = Column(DateTime(timezone=True), nullable=True)
+    volume = Column(Float, default=0.0)
+    shipping_box_suggestion = Column(String(100), nullable=True, default="-")
     total_items = Column(Integer, default=0)
     total_pcs = Column(Integer, default=0)
-    
-    status = Column(String(50), default="Open") # Open, Calculated, Completed
-
+    status = Column(String(50), default="Open")
     created_at = Column(DateTime(timezone=True), default=func.now())
     updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now())
 
 class ItemMapping(Base):
     __tablename__ = "item_mappings"
-
-    # Use PG_UUID here to match your other models
     id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
-    
-    # Terhubung dengan Rencana Besar (Arrangement)
-    # Use PG_UUID here as well
     arrangement_id = Column(PG_UUID(as_uuid=True), ForeignKey("container_arrangements.id"), nullable=False)
-    
-    # Detail Lokasi Barang
-    container_number = Column(String, nullable=False) # Contoh: "CONT-01"
-    box_id = Column(String, nullable=False)           # Contoh: "BOX-A123"
-    part_number = Column(String, nullable=False)      # Contoh: "77012-0K180"
-    part_name = Column(String, nullable=True)         # Contoh: "FUEL TANK"
+    container_number = Column(String, nullable=False)
+    box_id = Column(String, nullable=False)
+    part_number = Column(String, nullable=False)
+    part_name = Column(String, nullable=True)
     quantity = Column(Integer, default=1)
-    
-    # Posisi dalam 3D (Opsional, untuk visualisasi nanti)
     position_x = Column(Float, default=0.0)
     position_y = Column(Float, default=0.0)
     position_z = Column(Float, default=0.0)
-    
     created_at = Column(DateTime(timezone=True), server_default=func.now())
-
-    # Relasi balik ke Arrangement
+    
     arrangement = relationship("ContainerArrangement", back_populates="mappings")
 
 class PickingInstruction(Base):
-    """
-    Tabel Transaksi/Instruksi Picking.
-    Menyimpan perintah kerja: Apa yang diambil, Berapa banyak, Di mana.
-    """
     __tablename__ = "picking_instructions"
-
     id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
-    
-    # Identitas Instruksi
-    instruction_code = Column(String(50), unique=True, nullable=False) # e.g. "PICK-2023-001"
-    
-    # Relasi ke Lokasi Kerja (Picking Line Master)
+    instruction_code = Column(String(50), unique=True, nullable=False)
     picking_line_id = Column(PG_UUID(as_uuid=True), ForeignKey("picking_lines.id"), nullable=True)
-    
-    # Detail Barang
     part_number = Column(String(100), nullable=False)
     part_name = Column(String(200), nullable=True)
     quantity_target = Column(Integer, default=1)
     quantity_picked = Column(Integer, default=0)
-    
-    # Status Workflow
-    status = Column(String(50), default="Pending") # Pending, In Progress, Completed, Cancelled
-    priority = Column(String(20), default="Normal") # Low, Normal, High
-    
-    # Timestamp
+    status = Column(String(50), default="Pending")
+    priority = Column(String(20), default="Normal")
     scheduled_date = Column(DateTime(timezone=True), default=func.now())
     completed_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=func.now())
-
-    # Relasi
+    
     picking_line = relationship("PickingLine")
 
 class PackingInstruction(Base):
-    """
-    Tabel Instruksi Packing (Work Order).
-    Menyimpan perintah: Barang apa, Box tipe apa, Di Line mana.
-    """
     __tablename__ = "packing_instructions"
-
     id = Column(PG_UUID(as_uuid=True), primary_key=True, default=uuid4)
-    
-    # Identitas Instruksi
-    instruction_code = Column(String(50), unique=True, nullable=False) # e.g. "PACK-2023-001"
-    
-    # Relasi ke Lokasi Kerja (Packing Line Master)
+    instruction_code = Column(String(50), unique=True, nullable=False)
     packing_line_id = Column(PG_UUID(as_uuid=True), ForeignKey("packing_lines.id"), nullable=True)
-    
-    # Detail Barang & Kemasan
     part_number = Column(String(100), nullable=False)
     part_name = Column(String(200), nullable=True)
-    box_type = Column(String(50), nullable=True) # e.g. "Carton A", "Wooden Crate"
-    
+    box_type = Column(String(50), nullable=True)
     quantity_target = Column(Integer, default=1)
     quantity_packed = Column(Integer, default=0)
-    
-    # Status Workflow
-    status = Column(String(50), default="Pending") # Pending, Packing, Completed
-    priority = Column(String(20), default="Normal") # Normal, High
-    
-    # Timestamp
+    status = Column(String(50), default="Pending")
+    priority = Column(String(20), default="Normal")
     scheduled_date = Column(DateTime(timezone=True), default=func.now())
     completed_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=func.now())
-
-    # Relasi
+    
     packing_line = relationship("PackingLine")
+
+class ContainerSimulationPart(Base):
+    __tablename__ = "container_simulation_parts"
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=func.gen_random_uuid())
+    container_item_id = Column(PG_UUID(as_uuid=True), ForeignKey("container_items.id"), nullable=False)
+    asset_id = Column(PG_UUID(as_uuid=True), ForeignKey("assets.id"), nullable=False)
+    target_segment = Column(String(10), nullable=False, default="A")
+    quantity = Column(Integer, default=1)
+    priority = Column(Integer, default=0)
+    meta_data = Column(JSONB, default={})
+    created_at = Column(DateTime(timezone=True), default=func.now())
+    
+    container_item = relationship("ContainerItem", back_populates="simulation_parts")
+    asset = relationship("Asset")
+
+class ContainerBoxPlacement(Base):
+    __tablename__ = "container_box_placements"
+    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=func.gen_random_uuid())
+    container_id = Column(PG_UUID(as_uuid=True), ForeignKey("containers.id"), nullable=False)
+    segment_id = Column(PG_UUID(as_uuid=True), ForeignKey("segments.id"), nullable=True)
+    asset_id = Column(PG_UUID(as_uuid=True), ForeignKey("assets.id"), nullable=False)
+    x = Column(Float, nullable=False, default=0.0)
+    y = Column(Float, nullable=False, default=0.0)
+    z = Column(Float, nullable=False, default=0.0)
+    length = Column(Float, nullable=False)
+    width = Column(Float, nullable=False)
+    height = Column(Float, nullable=False)
+    rotation = Column(String(10), default="0")
+    meta_data = Column(JSONB, default={})
+    created_at = Column(DateTime(timezone=True), default=func.now())
+    
+    # [FIX] Relasi balik ke Container
+    container = relationship("Container", back_populates="box_placements")
+    segment = relationship("Segment")
+    asset = relationship("Asset")
