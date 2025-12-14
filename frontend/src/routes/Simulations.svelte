@@ -17,6 +17,7 @@
     Trash,
     Package,
     Search,
+    Info,
   } from "lucide-svelte";
 
   import { slide } from "svelte/transition";
@@ -41,6 +42,10 @@
 
   // --- State untuk Simulation Items ---
   let simulationItems = [];
+
+  // ✅ STATE BARU UNTUK WARNING MODAL
+  let showWarningModal = false;
+  let simulationWarnings = []; // List barang gagal dari backend
 
   // --- ✅ State untuk Part Assignment ---
   let expandedItemId = null;
@@ -318,24 +323,17 @@
     try {
       isLoading = true;
 
-      // 1. Cek apakah parts sudah ada di cache (itemParts)
+      // ... (Logika load parts TETAP SAMA seperti sebelumnya) ...
       let parts = itemParts[item.id];
-
-      // Jika belum ada di cache, fetch dari API
       if (!parts) {
         parts = await api.getPartsInContainerItem(item.id);
-        // Simpan ke cache agar tidak fetch ulang nanti
         itemParts[item.id] = parts || [];
       }
-
-      // Jika masih kosong / null
       if (!parts || parts.length === 0) {
         alert("No parts assigned to this plan. Please add parts first.");
         return;
       }
 
-      // 2. Format payload agar sesuai dengan endpoint backend /run
-      // Backend butuh format: { items: [ { part_id: "uuid", quantity: 10 } ] }
       const simulationPayload = {
         items: parts.map((p) => ({
           part_id: p.asset_id,
@@ -344,13 +342,20 @@
       };
 
       // 3. Panggil API Run
-      // Pastikan api.js runSimulationLogic sudah diperbaiki (tidak double wrap items)
       const res = await api.runSimulationLogic(
         arrangementId,
         simulationPayload
       );
 
-      alert(res.message || "Simulation complete! Check 3D View.");
+      // ✅ LOGIKA BARU UNTUK WARNING
+      if (res.skipped_items && res.skipped_items.length > 0) {
+        simulationWarnings = res.skipped_items;
+        showWarningModal = true; // Tampilkan Pop-up Warning
+      } else {
+        alert(
+          res.message || "Simulation complete! All items loaded successfully."
+        );
+      }
     } catch (e) {
       console.error(e);
       alert("Simulation failed: " + e.message);
@@ -387,7 +392,7 @@
     const itemPayload = {
       ...formData,
       container_id: formData.container_id || null, // Perbaikan di sini
-      pattern_id: formData.pattern_id || null,     // Perbaikan di sini
+      pattern_id: formData.pattern_id || null, // Perbaikan di sini
       simulation_parts: mappedParts,
     };
 
@@ -1089,6 +1094,159 @@
       </div>
     </div>
   </Modal>
+{/if}
+
+{#if showWarningModal}
+  <div
+    class="fixed inset-0 z-[60] flex items-center justify-center bg-black/90 backdrop-blur-md p-4 transition-all"
+  >
+    <div
+      class="bg-[#1e1e2d] border border-red-500/50 rounded-2xl w-full max-w-lg shadow-[0_0_50px_rgba(239,68,68,0.2)] overflow-hidden animate-in fade-in zoom-in duration-300"
+    >
+      <div
+        class="bg-gradient-to-r from-red-900/40 to-transparent p-5 border-b border-red-500/20 flex items-center gap-4"
+      >
+        <div
+          class="bg-red-500/20 p-3 rounded-full shadow-[0_0_15px_rgba(239,68,68,0.4)]"
+        >
+          <Trash2 size={28} class="text-red-500" />
+        </div>
+        <div>
+          <h3 class="text-xl font-bold text-white tracking-tight">
+            Capacity Overflow
+          </h3>
+          <p class="text-xs text-red-300 font-medium mt-0.5">
+            Some items exceed segment capacity.
+          </p>
+        </div>
+      </div>
+
+      <div class="p-5 max-h-[60vh] overflow-y-auto custom-scrollbar space-y-4">
+        <div
+          class="bg-red-500/10 border border-red-500/20 rounded-lg p-3 text-xs text-red-200 flex gap-2"
+        >
+          <Info size={16} class="shrink-0" />
+          <p>
+            The container physically cannot fit these items in their designated
+            segments. Please reduce quantities as suggested below.
+          </p>
+        </div>
+
+        <div class="space-y-3">
+          {#each simulationWarnings as warn}
+            <div
+              class="bg-[#15151a] p-4 rounded-xl border border-gray-700 flex flex-col gap-3 group hover:border-red-500/50 transition-colors"
+            >
+              <div class="flex justify-between items-start">
+                <div>
+                  <div
+                    class="text-sm font-bold text-white mb-1 group-hover:text-red-400 transition-colors"
+                  >
+                    {warn.part_name}
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span
+                      class="text-[10px] uppercase tracking-wider text-gray-500 font-bold"
+                      >Target</span
+                    >
+                    <span
+                      class="text-[10px] bg-blue-500/20 text-blue-400 px-1.5 py-0.5 rounded border border-blue-500/30 font-mono"
+                    >
+                      {warn.target_segment}
+                    </span>
+                  </div>
+                </div>
+
+                <div class="text-right flex flex-col items-end gap-1">
+                  <div class="flex items-center gap-3 text-xs">
+                    <span class="text-gray-500"
+                      >Req: <s class="decoration-red-500"
+                        >{warn.requested_qty}</s
+                      ></span
+                    >
+                    <span
+                      class="text-red-400 font-bold bg-red-500/10 px-1.5 rounded"
+                      >-{warn.failed_qty}</span
+                    >
+                  </div>
+
+                  <div class="flex items-center gap-2 mt-1">
+                    <span class="text-[10px] text-gray-400 uppercase font-bold"
+                      >Max Cap:</span
+                    >
+                    <span
+                      class="text-sm font-mono font-bold text-green-400 bg-green-500/10 px-2 py-0.5 rounded border border-green-500/30 shadow-[0_0_10px_rgba(74,222,128,0.2)]"
+                    >
+                      {warn.loaded_qty}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {#if warn.recommendation}
+                <div
+                  class="flex items-start gap-2 bg-gray-800/50 p-2 rounded-lg border border-gray-700/50 animate-pulse-slow"
+                >
+                  <div class="mt-0.5 text-yellow-500">
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      ><path
+                        d="M15 14c.2-1 .7-1.7 1.5-2.5 1-1 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"
+                      /><path d="M9 18h6" /><path d="M10 22h4" /></svg
+                    >
+                  </div>
+                  <div class="flex-1">
+                    <span
+                      class="text-[10px] font-bold text-gray-400 uppercase tracking-wide"
+                      >AI Suggestion:</span
+                    >
+                    <p
+                      class="text-xs text-yellow-100 mt-0.5 leading-snug font-medium"
+                    >
+                      {warn.recommendation}
+                    </p>
+                  </div>
+                </div>
+              {/if}
+            </div>
+          {/each}
+        </div>
+      </div>
+
+      <div
+        class="p-4 bg-[#15151a] border-t border-gray-800 flex justify-between items-center gap-3"
+      >
+        <span class="text-[10px] text-gray-600 italic pl-2"
+          >Please adjust your plan manually.</span
+        >
+        <div class="flex gap-2">
+          <button
+            on:click={() => (showWarningModal = false)}
+            class="px-4 py-2 bg-gray-700 hover:bg-gray-600 text-white text-sm font-medium rounded-lg transition-colors border border-gray-600"
+          >
+            Edit Plan
+          </button>
+          <button
+            on:click={() => {
+              showWarningModal = false;
+              // Opsional: Redirect ke 3D view
+            }}
+            class="px-4 py-2 bg-gradient-to-r from-red-600 to-red-500 hover:from-red-500 hover:to-red-400 text-white text-sm font-bold rounded-lg transition-all shadow-lg shadow-red-900/20"
+          >
+            Ignore & Proceed
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
 {/if}
 
 <style>

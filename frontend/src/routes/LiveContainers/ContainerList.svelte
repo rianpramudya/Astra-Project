@@ -1,7 +1,14 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { api } from "../../lib/api";
-  import { Download, Eye, RefreshCw, Filter, Clock } from "lucide-svelte";
+  import {
+    Download,
+    Eye,
+    RefreshCw,
+    Filter,
+    Clock,
+    Settings,
+  } from "lucide-svelte";
   import { fly } from "svelte/transition";
 
   // --- Components ---
@@ -10,31 +17,38 @@
   import Pagination from "../../components/ui/Pagination.svelte";
   import SearchBar from "../../components/ui/SearchBar.svelte";
 
-  // --- State ---
+  // --- State Data ---
   let containers: any[] = [];
+  let patterns: any[] = []; // Data untuk dropdown pattern
   let isLoading = true;
 
-  // Filter State
+  // --- State UI Modal ---
+  let showPatternModal = false;
+  let selectedContainerId = "";
+  let selectedPatternId = "";
+
+  // --- Filter State ---
   let searchTerm = "";
   let statusFilter = "All";
   const statusOptions = ["All", "Loading", "Full", "In Transit", "Empty"];
 
-  // Pagination (Client Side for now, as backend pagination logic requires count)
+  // --- Pagination ---
   let currentPage = 1;
   let itemsPerPage = 10;
 
   onMount(() => {
     loadData();
+    loadPatterns(); // Load master data pattern saat halaman dibuka
   });
 
-  // --- Fetch Data (Server Side Filtering) ---
+  // --- Fetch Data ---
   async function loadData() {
     isLoading = true;
     try {
-      // Panggil API dengan parameter search & status
-      const res = await api.getContainers(searchTerm, statusFilter);
+      // Menggunakan mode="live" agar data volume & progress bar muncul
+      const res = await api.getContainers(searchTerm, statusFilter, "live");
       containers = res;
-      currentPage = 1; // Reset halaman saat data baru dimuat
+      currentPage = 1;
     } catch (e) {
       console.error(e);
     } finally {
@@ -42,18 +56,43 @@
     }
   }
 
+  async function loadPatterns() {
+    try {
+      patterns = await api.getSegmentPatterns();
+    } catch (e) {
+      console.error("Gagal memuat patterns", e);
+    }
+  }
+
   // --- Handlers ---
   function handleSearch() {
-    loadData(); // Trigger server fetch
+    loadData();
   }
-
   function handleStatusChange(e) {
     statusFilter = e.target.value;
-    loadData(); // Trigger server fetch
+    loadData();
   }
-
   function handlePageChange(e: CustomEvent) {
     currentPage = e.detail;
+  }
+
+  // --- Logic Apply Pattern ---
+  function openPatternModal(id: string) {
+    selectedContainerId = id;
+    selectedPatternId = ""; // Reset pilihan
+    showPatternModal = true;
+  }
+
+  async function handleApplyPattern() {
+    if (!selectedPatternId) return;
+    try {
+      await api.applyContainerPattern(selectedContainerId, selectedPatternId);
+      alert("✅ Pattern berhasil diterapkan! Segmen baru telah dibuat.");
+      showPatternModal = false;
+      loadData(); // Refresh agar kolom Active Pattern terupdate
+    } catch (e: any) {
+      alert("❌ Gagal menerapkan pattern: " + e.message);
+    }
   }
 
   // --- Helpers ---
@@ -113,8 +152,9 @@
         bind:value={searchTerm}
         placeholder="Search container..."
         on:input={() => {}}
-        on:keydown={(e) => e.key === "Enter" && handleSearch()}
+        on:keydown={(e: any) => e.key === "Enter" && handleSearch()}
       />
+
       <Button variant="secondary" on:click={handleSearch} class="!px-3"
         >Go</Button
       >
@@ -134,7 +174,7 @@
     class="flex-1 bg-[#1e1e2d] rounded-xl border border-gray-700 overflow-hidden flex flex-col shadow-2xl relative"
   >
     <div
-      class="grid grid-cols-[50px_160px_1.2fr_1fr_220px_120px_100px_80px] bg-[#2b2b40] text-xs font-bold text-gray-400 uppercase tracking-wider border-b border-gray-600 sticky top-0 z-10"
+      class="grid grid-cols-[50px_160px_1.2fr_1fr_220px_120px_100px_100px] bg-[#2b2b40] text-xs font-bold text-gray-400 uppercase tracking-wider border-b border-gray-600 sticky top-0 z-10"
     >
       <div class="p-4 border-r border-gray-700/50">No</div>
       <div class="p-4 border-r border-gray-700/50">Container Info</div>
@@ -167,7 +207,7 @@
         {#each paginatedItems as item, i (item.id)}
           <div
             in:fly={{ y: 10, delay: i * 30 }}
-            class="grid grid-cols-[50px_160px_1.2fr_1fr_220px_120px_100px_80px] border-b border-gray-800 hover:bg-[#1f1f26] transition-colors text-sm text-gray-300 items-center min-h-[70px] group"
+            class="grid grid-cols-[50px_160px_1.2fr_1fr_220px_120px_100px_100px] border-b border-gray-800 hover:bg-[#1f1f26] transition-colors text-sm text-gray-300 items-center min-h-[70px] group"
           >
             <div
               class="p-4 border-r border-gray-800 text-gray-600 font-mono text-xs"
@@ -203,7 +243,9 @@
                   {item.active_pattern_name}
                 </div>
               {:else}
-                <span class="text-gray-600 italic text-xs">- Idle -</span>
+                <span class="text-gray-600 italic text-xs"
+                  >- Idle / No Pattern -</span
+                >
               {/if}
             </div>
 
@@ -223,8 +265,10 @@
                 <span
                   class="text-xs font-bold {item.active_progress > 95
                     ? 'text-red-400'
-                    : 'text-green-400'}">{item.active_progress}%</span
+                    : 'text-green-400'}"
                 >
+                  {item.active_progress}%
+                </span>
               </div>
               <div
                 class="w-full h-1.5 bg-gray-800 rounded-full overflow-hidden relative"
@@ -256,7 +300,16 @@
 
             <div class="p-4 flex items-center justify-center gap-2">
               <button
+                class="text-yellow-500 hover:text-white transition-all p-2 rounded-lg hover:bg-white/5 active:scale-95 group-hover:text-yellow-400"
+                title="Configure Segments"
+                on:click={() => openPatternModal(item.id)}
+              >
+                <Settings size={18} />
+              </button>
+
+              <button
                 class="text-gray-500 hover:text-white transition-all p-2 rounded-lg hover:bg-white/5 active:scale-95 group-hover:text-blue-400"
+                title="View 3D"
               >
                 <Eye size={18} />
               </button>
@@ -275,6 +328,48 @@
     />
   </div>
 </div>
+
+{#if showPatternModal}
+  <div
+    class="fixed inset-0 bg-black/80 flex items-center justify-center z-50 backdrop-blur-sm"
+  >
+    <div
+      class="bg-[#1e1e2d] p-6 rounded-xl border border-gray-700 w-96 shadow-2xl"
+    >
+      <h3 class="text-white text-lg font-bold mb-4">Set Segment Pattern</h3>
+
+      <div class="mb-4">
+        <label class="block text-gray-400 text-xs mb-2 font-bold uppercase"
+          >Select Pattern</label
+        >
+        <select
+          bind:value={selectedPatternId}
+          class="w-full bg-[#13131a] border border-gray-600 text-white p-2.5 rounded-lg focus:outline-none focus:border-blue-500 text-sm"
+        >
+          <option value="" disabled selected>-- Choose a Pattern --</option>
+          {#each patterns as pat}
+            <option value={pat.id}
+              >{pat.name} ({pat.pattern_config.length} Segments)</option
+            >
+          {/each}
+        </select>
+        <p class="text-[10px] text-gray-500 mt-2">
+          Warning: Applying a new pattern will reset existing segments in this
+          container.
+        </p>
+      </div>
+
+      <div class="flex justify-end gap-3 mt-6">
+        <Button variant="secondary" on:click={() => (showPatternModal = false)}
+          >Cancel</Button
+        >
+        <Button variant="primary" on:click={handleApplyPattern}
+          >Apply Pattern</Button
+        >
+      </div>
+    </div>
+  </div>
+{/if}
 
 <style>
   .custom-scrollbar::-webkit-scrollbar {

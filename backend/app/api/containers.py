@@ -4,7 +4,6 @@ from fastapi import APIRouter, Depends, HTTPException, status, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy.orm import selectinload
-from sqlalchemy import or_, desc
 from typing import List, Optional
 from uuid import UUID
 
@@ -31,13 +30,14 @@ async def create_container(payload: ContainerCreate, db: AsyncSession = Depends(
         await db.rollback()
         raise HTTPException(status_code=400, detail=str(e))
 
-# READ ALL (UPGRADED: Filtering & Real-time Calculation)
+# READ ALL (OPTIMIZED)
 @router.get("", response_model=List[ContainerRead])
 async def list_containers(
     skip: int = 0, 
     limit: int = 100, 
     search: Optional[str] = None,
     status_filter: Optional[str] = None,
+    mode: str = Query("live", description="Mode: 'live' for full stats, 'master' for basic info"),
     db: AsyncSession = Depends(get_db_session)
 ):
     # 1. Base Query
@@ -50,60 +50,69 @@ async def list_containers(
         query = query.where(Container.status == status_filter)
 
     # 3. Sorting & Pagination
-    query = query.order_by(Container.updated_at.desc()).offset(skip).limit(limit)
+    # Sorting berbeda tergantung kebutuhan
+    if mode == "live":
+        query = query.order_by(Container.updated_at.desc())
+    else:
+        query = query.order_by(Container.code.asc())
+        
+    query = query.offset(skip).limit(limit)
     
     result = await db.execute(query)
     containers = result.scalars().all()
     
-    # 4. Inject Dynamic Data (Logic Berat)
-    for c in containers:
-        # A. Cari Active Arrangement (Plan)
-        q_item = select(ContainerItem).where(ContainerItem.container_id == c.id).order_by(ContainerItem.created_at.desc()).options(
-            selectinload(ContainerItem.pattern)
-        ).limit(1)
-        res_item = await db.execute(q_item)
-        active_item = res_item.scalars().first()
-        
-        # B. Hitung Volume Real-time (Box Placements)
-        q_boxes = select(ContainerBoxPlacement).where(ContainerBoxPlacement.container_id == c.id)
-        res_boxes = await db.execute(q_boxes)
-        boxes = res_boxes.scalars().all()
-        
-        # Hitung Volume (cm3 -> m3)
-        total_vol_cm3 = c.inner_length * c.inner_width * c.inner_height
-        used_vol_cm3 = sum([b.length * b.width * b.height for b in boxes])
-        
-        c.volume_total = round(total_vol_cm3 / 1_000_000, 2) # Convert ke m3
-        c.volume_used = round(used_vol_cm3 / 1_000_000, 2)   # Convert ke m3
-        
-        if total_vol_cm3 > 0:
-            c.active_progress = round((used_vol_cm3 / total_vol_cm3) * 100, 1)
-        else:
-            c.active_progress = 0.0
+    # 4. Inject Dynamic Data (Hanya dijalankan jika mode 'live')
+    if mode == "live":
+        for c in containers:
+            # A. Cari Active Arrangement (Plan)
+            q_item = select(ContainerItem).where(ContainerItem.container_id == c.id).order_by(ContainerItem.created_at.desc()).options(
+                selectinload(ContainerItem.pattern)
+            ).limit(1)
+            res_item = await db.execute(q_item)
+            active_item = res_item.scalars().first()
+            
+            # B. Hitung Volume Real-time (Box Placements)
+            q_boxes = select(ContainerBoxPlacement).where(ContainerBoxPlacement.container_id == c.id)
+            res_boxes = await db.execute(q_boxes)
+            boxes = res_boxes.scalars().all()
+            
+            # Hitung Volume (cm3 -> m3)
+            # Default ke 0 jika inner dimension null/0 untuk menghindari division by zero error
+            c_len = c.inner_length or 0
+            c_wid = c.inner_width or 0
+            c_hgt = c.inner_height or 0
+            
+            total_vol_cm3 = c_len * c_wid * c_hgt
+            used_vol_cm3 = sum([b.length * b.width * b.height for b in boxes])
+            
+            c.volume_total = round(total_vol_cm3 / 1_000_000, 2) # Convert ke m3
+            c.volume_used = round(used_vol_cm3 / 1_000_000, 2)   # Convert ke m3
+            
+            if total_vol_cm3 > 0:
+                c.active_progress = round((used_vol_cm3 / total_vol_cm3) * 100, 1)
+            else:
+                c.active_progress = 0.0
 
-        # C. Cari Last Activity (Waktu box terakhir masuk)
-        if boxes:
-            # Cari created_at paling baru dari list box
-            # Handle kemungkinan created_at None
-            valid_dates = [b.created_at for b in boxes if b.created_at]
-            if valid_dates:
-                last_box_date = max(valid_dates)
-                c.last_activity = last_box_date
+            # C. Cari Last Activity
+            if boxes:
+                valid_dates = [b.created_at for b in boxes if b.created_at]
+                if valid_dates:
+                    c.last_activity = max(valid_dates)
+                else:
+                    c.last_activity = c.updated_at or c.created_at
             else:
                 c.last_activity = c.updated_at or c.created_at
-        else:
-            c.last_activity = c.updated_at or c.created_at
 
-        # D. Mapping Data Arrangement
-        if active_item:
-            c.active_destination = active_item.destination
-            c.active_pattern_name = active_item.pattern.name if active_item.pattern else "Unknown"
-            c.active_segments = active_item.pattern.pattern_config if active_item.pattern else []
-        else:
-            c.active_destination = "-"
-            c.active_pattern_name = "-"
-            c.active_segments = []
-
+            # D. Mapping Data Arrangement
+            if active_item:
+                c.active_destination = active_item.destination
+                c.active_pattern_name = active_item.pattern.name if active_item.pattern else "Unknown"
+                c.active_segments = active_item.pattern.pattern_config if active_item.pattern else []
+            else:
+                c.active_destination = "-"
+                c.active_pattern_name = "-"
+                c.active_segments = []
+    
     return containers
 
 # READ ONE

@@ -96,10 +96,7 @@ async def get_container_3d_view(
     db: AsyncSession = Depends(get_db_session)
 ):
     """
-    API untuk 3D View dengan LOGIC BARU:
-    1. Ambil ContainerItem untuk tahu Pattern apa yang dipakai.
-    2. Buat 'Virtual Segment' berdasarkan Pattern Config.
-    3. Mapping box ke segmen berdasarkan posisi X secara real-time.
+    API untuk 3D View.
     """
     # 1. Load container
     result = await db.execute(select(Container).where(Container.id == container_id))
@@ -108,7 +105,6 @@ async def get_container_3d_view(
         raise HTTPException(404, "Container not found")
 
     # 2. Cari Pattern via ContainerItem
-    # Kita cari Plan mana yang menggunakan container ID ini
     item_query = select(ContainerItem).options(
         selectinload(ContainerItem.pattern)
     ).where(ContainerItem.container_id == container_id)
@@ -116,37 +112,47 @@ async def get_container_3d_view(
     item_res = await db.execute(item_query)
     container_item = item_res.scalars().first()
     
-    # Config Default (Jika tidak ada plan/pattern)
-    active_segments_config = ["Default"]
+    # Config Default
+    active_segments_config = [] # Kosongkan dulu
     pattern_name = "No Pattern Assigned"
     
     if container_item and container_item.pattern:
         pattern = container_item.pattern
         pattern_name = pattern.name
-        # Ambil config yang valid (tidak kosong, tidak "-")
-        raw_config = pattern.pattern_config # list of strings
+        raw_config = pattern.pattern_config 
         if raw_config:
-            # Filter config: ambil hanya yang tidak kosong dan bukan "-"
-            active_segments_config = [c for c in raw_config if c and c.strip() != "-" and c.strip() != ""]
-        
-        # Jika setelah difilter kosong, fallback ke satu segmen full
-        if not active_segments_config:
-            active_segments_config = ["Full Container"]
+            active_segments_config = [c for c in raw_config] # Ambil SEMUA termasuk yang kosong/strip
 
-    # 3. Hitung Virtual Segmen
-    # Kita bagi panjang container dengan jumlah segmen aktif
-    num_segments = len(active_segments_config)
-    segment_length = container.inner_length / num_segments if num_segments > 0 else container.inner_length
+    # Fallback jika tidak ada pattern atau config kosong -> Default 7 Segmen "A" s/d "G"
+    # Agar sesuai dengan logika simulasi yang membagi rata 7 segmen
+    if not active_segments_config or len(active_segments_config) == 0:
+        active_segments_config = ["Full"] # Atau ["-", "-", "-", "-", "-", "-", "-"]
+        # TAPI LEBIH BAIK KITA PAKSA 7 SEGMEN AGAR KONSISTEN DENGAN SIMULASI
+        num_segments = 7
+    else:
+        num_segments = len(active_segments_config) 
+        # Jika user definisikan < 7 di config, simulasi mungkin tetap pakai 7.
+        # Mari kita asumsikan simulasi selalu pakai 7 segmen jika pattern aktif.
+        if num_segments < 7: num_segments = 7
+
+    segment_length = container.inner_length / num_segments
     
     virtual_segments = []
-    for idx, name in enumerate(active_segments_config):
-        # Buat ID sementara (string) agar frontend bisa membedakan segmen
+    for idx in range(num_segments):
+        # Ambil nama config jika ada, jika tidak pakai huruf A-G
+        seg_name_config = active_segments_config[idx] if idx < len(active_segments_config) else "-"
+        # Nama Label: "A (M1)" atau "B (-)"
+        label_char = chr(65 + idx) # A, B, C...
+        
+        display_name = f"{label_char} ({seg_name_config})" if seg_name_config and seg_name_config != "-" else label_char
+
+        # ID harus unik per segmen
         seg_id = f"seg-{container_id}-{idx}" 
         
         virtual_segments.append({
             "id": seg_id,
             "index": idx,
-            "name": f"{chr(65+idx)} ({name})", # Contoh: A (P1), B (M2)
+            "name": display_name,
             "start_x": idx * segment_length,
             "end_x": (idx + 1) * segment_length,
             "used_volume": 0.0,
@@ -164,31 +170,51 @@ async def get_container_3d_view(
     
     boxes_formatted = []
     
-    # 5. Mapping Box ke Virtual Segment (Hitung Real-time)
+    # 5. Mapping Box ke Virtual Segment (STRICT METADATA)
     for p in placements:
-        # Titik tengah box untuk menentukan posisi segmen
         box_mid_x = p.x + (p.length / 2)
         box_vol = p.length * p.width * p.height
         
         assigned_seg_id = None
         
-        # Cek box ini jatuh di range segmen mana
-        for seg in virtual_segments:
-            if seg["start_x"] <= box_mid_x < seg["end_x"]:
-                assigned_seg_id = seg["id"]
-                seg["used_volume"] += box_vol
-                break
+        # --- LOGIKA BARU: PRIORITAS MUTLAK PADA METADATA ---
+        # Kita baca data 'intended_segment' yang disimpan saat simulasi
+        intended = p.meta_data.get("intended_segment", "") if p.meta_data else ""
         
-        # Jika box sedikit lewat batas (floating point error), masukkan ke segmen terakhir
-        if not assigned_seg_id and virtual_segments:
-            last_seg = virtual_segments[-1]
-            assigned_seg_id = last_seg["id"]
-            last_seg["used_volume"] += box_vol
+        if intended: 
+            # Parse "Segment C" atau "C" -> Index 2
+            # Ambil karakter huruf terakhir
+            char = intended.strip().upper()[-1]
+            if 'A' <= char <= 'Z':
+                idx = ord(char) - ord('A')
+                if 0 <= idx < len(virtual_segments):
+                    target_seg = virtual_segments[idx]
+                    
+                    # KITA PAKSA ASSIGN KE SEGMEN ASLINYA
+                    # Walaupun posisinya ada di ujung dunia (overflow)
+                    assigned_seg_id = target_seg["id"]
+                    
+                    # Tambahkan volume usage ke segmen ASLINYA
+                    target_seg["used_volume"] += box_vol 
+
+        # --- FALLBACK: Geometris (Hanya jika metadata tidak ada) ---
+        if not assigned_seg_id:
+            for seg in virtual_segments:
+                if (seg["start_x"] - 0.1) <= box_mid_x < (seg["end_x"] + 0.1):
+                    assigned_seg_id = seg["id"]
+                    seg["used_volume"] += box_vol
+                    break
+            
+            # Fallback Terakhir
+            if not assigned_seg_id and virtual_segments:
+                if box_mid_x >= virtual_segments[-1]["end_x"]:
+                     assigned_seg_id = virtual_segments[-1]["id"]
+                     virtual_segments[-1]["used_volume"] += box_vol
 
         boxes_formatted.append({
             "placement_id": str(p.id),
             "asset_id": str(p.asset_id),
-            "segment_id": assigned_seg_id,
+            "segment_id": assigned_seg_id, # ID ini sekarang sesuai Plan, bukan Posisi
             "box_code": p.asset.asset_tag if p.asset else "Unknown",
             "type": p.asset.meta_data.get("commodity", "Unknown") if (p.asset and p.asset.meta_data) else "Unknown",
             "x": p.x, 
@@ -200,7 +226,7 @@ async def get_container_3d_view(
             "rotation": p.rotation
         })
 
-    # 6. Format Output Segmen untuk Frontend
+    # 6. Format Output Segmen
     final_segments = []
     total_used_all = 0
     
@@ -212,10 +238,9 @@ async def get_container_3d_view(
             "id": seg["id"],
             "name": seg["name"],
             "fill_percentage": round(fill_pct, 1),
-            "weight_balance": 0 # Placeholder
+            "weight_balance": 0 
         })
 
-    # 7. Total Utilization Container
     cont_vol = container.inner_length * container.inner_width * container.inner_height
     cont_util = (total_used_all / cont_vol * 100) if cont_vol > 0 else 0
 
@@ -226,7 +251,7 @@ async def get_container_3d_view(
             "inner_length": container.inner_length,
             "inner_width": container.inner_width,
             "inner_height": container.inner_height,
-            "pattern_name": pattern_name # Kirim nama pattern ke frontend
+            "pattern_name": pattern_name 
         },
         "container_id": str(container.id),
         "segments": final_segments,

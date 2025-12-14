@@ -194,7 +194,7 @@ async def delete_arrangement(arrangement_id: UUID, db: AsyncSession = Depends(ge
 
 
 # ==========================================
-# --- 6. RUN SIMULATION (CALCULATE 3D) ---
+# --- 6. RUN SIMULATION (SMART SEGMENT STACKING + WARNING) ---
 # ==========================================
 
 class SimulationItemInput(BaseModel):
@@ -210,110 +210,154 @@ async def run_simulation_logic(
     payload: SimulationInput, 
     db: AsyncSession = Depends(get_db_session)
 ):
-    """
-    Menjalankan Kalkulasi Stacking (3D) dan menyimpannya ke database
-    agar bisa dilihat di menu 3D Views.
-    """
-    # 1. Ambil Data Arrangement & Container Fisik yang dipakai
+    # 1. Ambil Data
     query = select(ContainerArrangement).where(ContainerArrangement.id == arrangement_id).options(
-        selectinload(ContainerArrangement.items).selectinload(ContainerItem.container)
+        selectinload(ContainerArrangement.items).selectinload(ContainerItem.container),
+        selectinload(ContainerArrangement.items).selectinload(ContainerItem.pattern),
+        selectinload(ContainerArrangement.items).selectinload(ContainerItem.simulation_parts)
     )
     result = await db.execute(query)
     plan = result.scalars().first()
     
     if not plan or not plan.items:
-        raise HTTPException(status_code=404, detail="Plan not found or empty")
+        raise HTTPException(status_code=404, detail="Plan not found")
 
-    # Ambil Container Fisik dari Item pertama
     container_item = plan.items[0]
     physical_container_id = container_item.container_id
+    pattern = container_item.pattern
     
     if not physical_container_id:
-        raise HTTPException(status_code=400, detail="Plan ini belum dihubungkan ke Container Fisik. Edit Plan -> Pilih Container.")
+        raise HTTPException(status_code=400, detail="Plan belum dihubungkan ke Container Fisik.")
 
-    # 2. BERSIHKAN DATA LAMA DI CONTAINER TERSEBUT
-    # Agar saat run ulang, tumpukan box direset dan tidak menumpuk dobel
+    # 2. Ambil Dimensi
+    cont_res = await db.execute(select(Container).where(Container.id == physical_container_id))
+    container = cont_res.scalars().first()
+    CONT_L, CONT_W, CONT_H = container.inner_length, container.inner_width - 2, container.inner_height - 2
+
+    # 3. Hitung Segmen
+    num_segments = 7 
+    if pattern and pattern.pattern_config:
+        clean_conf = [c for c in pattern.pattern_config if c and c not in ["-", ""]]
+        if clean_conf: num_segments = 7 
+    segment_length = CONT_L / num_segments
+    
+    def get_segment_index(seg_char: str):
+        if not seg_char: return 0
+        char = seg_char.strip().upper()[-1] 
+        if 'A' <= char <= 'Z': return ord(char) - ord('A')
+        return 0
+
+    # 4. Grouping Parts & DETEKSI SEGMEN TERPAKAI
+    db_parts = container_item.simulation_parts
+    parts_by_segment = {}
+    used_segments_indices = set() # ✅ Lacak segmen mana yang sudah di-booking user
+    
+    for part in db_parts:
+        seg_idx = get_segment_index(part.target_segment)
+        if seg_idx >= num_segments: seg_idx = num_segments - 1
+        
+        if seg_idx not in parts_by_segment: parts_by_segment[seg_idx] = []
+        parts_by_segment[seg_idx].append(part)
+        used_segments_indices.add(seg_idx) # Tandai segmen ini "Terisi"
+
+    # 5. Reset Placement
     await db.execute(delete(ContainerBoxPlacement).where(ContainerBoxPlacement.container_id == physical_container_id))
     
-    # 3. ALGORITMA STACKING SEDERHANA (Looping X, Y, Z)
-    # Ambil dimensi container fisik
-    cont_query = select(Container).where(Container.id == physical_container_id).options(selectinload(Container.segments))
-    cont_res = await db.execute(cont_query)
-    container = cont_res.scalars().first()
-    
-    MAX_L = container.inner_length - 2 # Buffer 2cm
-    MAX_W = container.inner_width - 2
-    MAX_H = container.inner_height - 2
-    
-    current_x = 0.0
-    current_y = 0.0
-    current_z = 0.0
-    
     total_processed = 0
-    
-    # Ambil Segmen untuk mapping posisi otomatis
-    segments = container.segments
-    segments.sort(key=lambda x: x.name) # Sort A, B, C...
-    
-    # 4. Loop Item yang dikirim dari Frontend (Payload)
-    for item_input in payload.items:
-        # Ambil detail part (dimensi)
-        asset = await db.get(Asset, item_input.part_id)
-        if not asset:
+    skipped_items = [] 
+    global_max_x = 0.0
+
+    # 6. Stacking Loop
+    for seg_idx in range(num_segments):
+        IDEAL_START_X = seg_idx * segment_length
+        curr_x = max(IDEAL_START_X, global_max_x)
+        curr_y = 0.0
+        curr_z = 0.0
+        
+        if seg_idx not in parts_by_segment:
+            global_max_x = max(global_max_x, curr_x)
             continue
             
-        qty = item_input.quantity
+        parts_in_seg = parts_by_segment[seg_idx]
         
-        for _ in range(qty):
-            # Logika Tumpuk: Cek Z (Lebar) -> Y (Tinggi) -> X (Panjang)
+        for part in parts_in_seg:
+            asset = await db.get(Asset, part.asset_id)
+            if not asset: continue
             
-            # Cek muat di Z?
-            if current_z + asset.width > MAX_W:
-                current_z = 0
-                current_y += asset.height # Pindah ke layer atas
+            qty = part.quantity
+            loaded_count = 0 
             
-            # Cek muat di Y?
-            if current_y + asset.height > MAX_H:
-                current_y = 0
-                current_z = 0
-                current_x += asset.length # Pindah ke baris depan
-            
-            # Cek muat di X?
-            if current_x + asset.length > MAX_L:
-                break # Container Penuh Mentok
-            
-            # Tentukan Segment ID (Logic Simple bagi rata panjang)
-            # Asumsi container dibagi rata jumlah segmennya
-            seg_len = MAX_L / len(segments) if segments else MAX_L
-            seg_idx = min(int(current_x // seg_len), len(segments) - 1)
-            target_segment = segments[seg_idx] if segments else None
-            
-            # SIMPAN KE DATABASE (Agar 3D View bisa baca)
-            placement = ContainerBoxPlacement(
-                container_id=physical_container_id,
-                segment_id=target_segment.id if target_segment else None,
-                asset_id=asset.id,
-                x=current_x,
-                y=current_y,
-                z=current_z,
-                length=asset.length,
-                width=asset.width,
-                height=asset.height,
-                rotation="0",
-                meta_data={"type": asset.meta_data.get("commodity", "General")}
-            )
-            db.add(placement)
-            total_processed += 1
-            
-            # Geser Z untuk box selanjutnya
-            current_z += asset.width
+            for _ in range(qty):
+                if curr_z + asset.width > CONT_W:
+                    curr_z = 0
+                    curr_y += asset.height
+                if curr_y + asset.height > CONT_H:
+                    curr_y = 0
+                    curr_z = 0
+                    curr_x += asset.length
+                
+                # Limit Fisik Container
+                if curr_x + asset.length > CONT_L:
+                    break 
+                
+                placement = ContainerBoxPlacement(
+                    container_id=physical_container_id,
+                    segment_id=None,
+                    asset_id=asset.id,
+                    x=curr_x, y=curr_y, z=curr_z,
+                    length=asset.length, width=asset.width, height=asset.height,
+                    rotation="0",
+                    meta_data={
+                        "type": asset.meta_data.get("commodity", "General"),
+                        "intended_segment": part.target_segment 
+                    }
+                )
+                db.add(placement)
+                total_processed += 1
+                loaded_count += 1
+                
+                curr_z += asset.width
+                global_max_x = max(global_max_x, curr_x + asset.length)
+
+            # ✅ LOGIKA WARNING CERDAS (AI Suggestion)
+            if loaded_count < qty:
+                failed_qty = qty - loaded_count
+                
+                # Cari Segmen Kosong (yang belum dibooking user & areanya belum dimakan overflow)
+                empty_seg_names = []
+                for i in range(num_segments):
+                    seg_start = i * segment_length
+                    # Syarat kosong: Tidak ada di 'used_segments' DAN posisinya masih aman (di belakang global_max_x)
+                    if i not in used_segments_indices and seg_start >= (global_max_x - 10): # toleransi 10cm
+                        empty_seg_names.append(chr(65+i)) # Index 0 -> "A"
+                
+                recommendation = ""
+                if empty_seg_names:
+                    recommendation = f"Split remaining {failed_qty} pcs to empty Segment: {', '.join(empty_seg_names)}"
+                elif failed_qty == qty:
+                    recommendation = "Container completely full. Remove other items first."
+                else:
+                    recommendation = f"Reduce quantity to {loaded_count}. No contiguous space left."
+
+                skipped_items.append({
+                    "part_name": asset.name,
+                    "target_segment": part.target_segment,
+                    "requested_qty": qty,
+                    "loaded_qty": loaded_count,
+                    "failed_qty": failed_qty,
+                    "recommendation": recommendation # ✅ Kirim pesan ini ke frontend
+                })
+
+        global_max_x += 5.0 
 
     await db.commit()
     
     return {
-        "message": "Simulation completed successfully. 3D View Updated.", 
+        "message": "Simulation completed.",
+        "success": len(skipped_items) == 0,
         "container_code": container.code,
-        "total_items_processed": total_processed
+        "total_items_processed": total_processed,
+        "skipped_items": skipped_items
     }
 
 

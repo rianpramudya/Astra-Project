@@ -43,13 +43,14 @@ export const api = {
     jsonFetch(`/assets/${assetId}`, "PUT", assetData),
   deleteAsset: (assetId) => jsonFetch(`/assets/${assetId}`, "DELETE"),
 
-  // --- CONTAINERS ---
-  getContainers: (search = "", status = "") => {
+  getContainers: (search = "", status = "", mode = "live") => {
     const params = new URLSearchParams();
     if (search) params.append("search", search);
     if (status && status !== "All") params.append("status_filter", status);
+    params.append("mode", mode); // Kirim mode ke backend
     return jsonFetch(`/containers?${params.toString()}`);
   },
+  
   createContainer: (data) => jsonFetch("/containers", "POST", data),
   updateContainer: (id, data) => jsonFetch(`/containers/${id}`, "PUT", data),
   deleteContainer: (id) => jsonFetch(`/containers/${id}`, "DELETE"),
@@ -95,7 +96,7 @@ export const api = {
 
   // --- SIMULATION LOGIC ---
   // Hapus kurung kurawal { } di argumen ketiga
-  runSimulationLogic: (arrangementId, payload) => 
+  runSimulationLogic: (arrangementId, payload) =>
     jsonFetch(`/simulation-3d/${arrangementId}/run`, "POST", payload),
 
   // --- SIMULATION RESULTS (Legacy/Other) ---
@@ -112,7 +113,7 @@ export const api = {
   getContainer3DView: (id) => jsonFetch(`/container-3d/${id}`),
 
   // ==================== ✅ CRUD BOX PLACEMENTS (BARU) ====================
-  
+
   /**
    * Tambah box manual ke container
    * @param {Object} data - { container_id, asset_id, x, y, z, length, width, height, rotation }
@@ -145,7 +146,9 @@ export const api = {
    */
   getAvailableAssets: (search = "") => {
     const endpoint = search
-      ? `/container-3d/assets/available?limit=100&search=${encodeURIComponent(search)}`
+      ? `/container-3d/assets/available?limit=100&search=${encodeURIComponent(
+          search
+        )}`
       : "/container-3d/assets/available?limit=100";
     return jsonFetch(endpoint);
   },
@@ -192,7 +195,7 @@ export const api = {
     jsonFetch("/packing-instructions/generate-dummy", "POST"),
 
   // ==================== ✅ PART ASSIGNMENT (BARU) ====================
-  
+
   /**
    * Tambah part ke container item dengan target segment
    * @param {string} itemId - UUID container_item
@@ -229,4 +232,3 @@ export const api = {
 
   // ==================== END PART ASSIGNMENT ====================
 };
-
