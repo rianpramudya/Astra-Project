@@ -44,7 +44,12 @@ export const api = {
   deleteAsset: (assetId) => jsonFetch(`/assets/${assetId}`, "DELETE"),
 
   // --- CONTAINERS ---
-  getContainers: () => jsonFetch("/containers"),
+  getContainers: (search = "", status = "") => {
+    const params = new URLSearchParams();
+    if (search) params.append("search", search);
+    if (status && status !== "All") params.append("status_filter", status);
+    return jsonFetch(`/containers?${params.toString()}`);
+  },
   createContainer: (data) => jsonFetch("/containers", "POST", data),
   updateContainer: (id, data) => jsonFetch(`/containers/${id}`, "PUT", data),
   deleteContainer: (id) => jsonFetch(`/containers/${id}`, "DELETE"),
@@ -89,7 +94,8 @@ export const api = {
     jsonFetch(`/simulation-3d/items/${itemId}`, "DELETE"),
 
   // --- SIMULATION LOGIC ---
-  runSimulationLogic: (arrangementId, payload) =>
+  // Hapus kurung kurawal { } di argumen ketiga
+  runSimulationLogic: (arrangementId, payload) => 
     jsonFetch(`/simulation-3d/${arrangementId}/run`, "POST", payload),
 
   // --- SIMULATION RESULTS (Legacy/Other) ---

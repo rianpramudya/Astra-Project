@@ -1,4 +1,4 @@
-# app/schemas/container.py
+# backend/app/schemas/container.py
 from pydantic import BaseModel, ConfigDict
 from typing import Optional
 from uuid import UUID
@@ -41,10 +41,15 @@ class ContainerRead(ContainerBase):
     created_at: datetime
     updated_at: Optional[datetime] = None
     
-    # Field Tambahan (Inject dari Logic API)
+    # --- FIELD TAMBAHAN (INJECTED) ---
     active_destination: Optional[str] = "-"
     active_pattern_name: Optional[str] = "-"
     active_segments: Optional[list] = [] # List config segment pattern
     active_progress: Optional[float] = 0.0
+    
+    # Data Volume Real-time
+    volume_used: Optional[float] = 0.0
+    volume_total: Optional[float] = 0.0
+    last_activity: Optional[datetime] = None  # Untuk kolom Last Update
     
     model_config = ConfigDict(from_attributes=True)

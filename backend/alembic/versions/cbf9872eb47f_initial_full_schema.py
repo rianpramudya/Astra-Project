@@ -1,8 +1,8 @@
-"""perubahan tabel
+"""initial_full_schema
 
-Revision ID: 337f761dcff8
-Revises: 94a3a4e7d59d
-Create Date: 2025-12-12 20:58:59.242207
+Revision ID: cbf9872eb47f
+Revises: 
+Create Date: 2025-12-14 12:54:30.709078
 
 """
 from typing import Sequence, Union
@@ -12,8 +12,8 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = '337f761dcff8'
-down_revision: Union[str, Sequence[str], None] = '94a3a4e7d59d'
+revision: str = 'cbf9872eb47f'
+down_revision: Union[str, Sequence[str], None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
