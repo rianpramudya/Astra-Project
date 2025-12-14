@@ -6,7 +6,6 @@ from . import (
     boxes,
     containers,
     kpi,
-    simulation,
     segment_patterns,
     packing_status,
     picking_status,

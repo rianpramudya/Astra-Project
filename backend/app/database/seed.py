@@ -10,7 +10,7 @@ from passlib.context import CryptContext
 # Import Database
 from app.database.db import AsyncSessionLocal, engine
 
-# Import Models
+# Import Models (UPDATE: Menghapus model lama, menambah SimulationRunLog)
 from app.models.models import (
     Base, User, UserRole,
     AssetCategory, Asset, AssetStatus, AssetIdentifier, AssetIdentifierType,
@@ -19,7 +19,8 @@ from app.models.models import (
     PickingLine, PackingLine,
     Location, LocationType,
     Transaction, TransactionType, AssetLocation,
-    SimulationSession, SimulationRun, SimulationMode, SimulationItem, SimulationResult,
+    # SimulationSession, SimulationRun,  <-- INI SUDAH DIHAPUS
+    SimulationRunLog, # ✅ GANTI DENGAN INI
     MiddlewareDevice, MiddlewareEvent,
     ContainerArrangement, ContainerItem, ContainerSimulationPart,
     ShipmentHeader, ItemMapping,
@@ -64,7 +65,6 @@ DESTINATIONS = [
 # HELPER FUNCTIONS
 # ==============================================================================
 def generate_sku(model, part_name, unique_id):
-    # Tambahkan unique_id ke SKU untuk menghindari duplicate constraint juga
     short_model = model[:3].upper()
     return f"{unique_id}-{short_model}"
 
@@ -75,8 +75,8 @@ def random_date(start_date, end_date):
 
 async def seed_data():
     print("\n" + "█"*80)
-    print("🚀 ASTRA PROJECT ULTIMATE SEEDER V3.1 (FIXED DUPLICATE)")
-    print("   Status: Fixing IntegrityError by using sequential IDs")
+    print("🚀 ASTRA PROJECT ULTIMATE SEEDER V4.0 (HISTORY LOG UPDATE)")
+    print("   Status: Syncing with new Database Schema (SimulationRunLog)")
     print("█"*80 + "\n")
 
     # ------------------------------------------------------------------
@@ -121,7 +121,6 @@ async def seed_data():
             # ------------------------------------------------------------------
             print("🏭 [4/14] Seeding Master Data...")
             
-            # Categories
             cats = {
                 "Plastic": AssetCategory(name="Plastic Parts", description="Injection molding"),
                 "Metal": AssetCategory(name="Metal Parts", description="Stamping"),
@@ -130,26 +129,22 @@ async def seed_data():
             db.add_all(cats.values())
             await db.flush()
 
-            # Lines
             pick_line = PickingLine(code="PK-01", description="Main Picking Line", category="S")
             pack_line = PackingLine(code="PCK-01", name="Export Packing", category="M")
             db.add_all([pick_line, pack_line])
 
-            # Patterns
             pattern = SegmentPattern(name="STD-7-SEG", description="7 Segments Config", pattern_config=["A", "B", "C", "D", "E", "F", "G"])
             db.add(pattern)
 
-            # Boxes
             box_std = Box(code="BOX-STD", name="Standard Carton", inner_length=58, inner_width=58, inner_height=58, owner_id=admin.id)
             db.add(box_std)
             await db.flush()
 
             # ------------------------------------------------------------------
-            # 5. ASSETS & IDENTIFIERS (FIXED DUPLICATE ISSUE)
+            # 5. ASSETS & IDENTIFIERS
             # ------------------------------------------------------------------
-            print(f"⚙️  [5/14] Generating {TOTAL_ASSETS_TO_GENERATE} Assets with SEQUENTIAL IDs...")
+            print(f"⚙️  [5/14] Generating {TOTAL_ASSETS_TO_GENERATE} Assets...")
             
-            # Asset Khusus Simulasi
             sim_assets = []
             sim_configs = [
                 ("SIM-BOX-BLUE", "Plastic", "#3B82F6"),
@@ -169,14 +164,12 @@ async def seed_data():
             db.add_all(sim_assets)
             await db.flush()
 
-            # Identifiers for Sim Assets
             for sa in sim_assets:
                 db.add(AssetIdentifier(asset_id=sa.id, type=AssetIdentifierType.barcode, identifier=sa.sku))
                 db.add(AssetIdentifier(asset_id=sa.id, type=AssetIdentifierType.uhf_rfid, identifier=f"RF-{sa.sku}"))
 
-            # Random Assets (FIX: Menggunakan iterator i untuk memastikan unique)
             generated_assets = []
-            start_id = 10001 # Start sequence
+            start_id = 10001 
             
             for i in range(TOTAL_ASSETS_TO_GENERATE):
                 current_id = start_id + i
@@ -184,7 +177,6 @@ async def seed_data():
                 p_name, p_type, wgt, l_base, w_base, h_base, hex_c = random.choice(PART_TYPES)
                 l, w, h = l_base + random.uniform(-1,1), w_base + random.uniform(-1,1), h_base + random.uniform(-1,1)
                 
-                # FIX: Gunakan current_id bukan random.randint
                 unique_tag = f"AST-{current_id}" 
                 unique_sku = generate_sku(model, p_name, current_id)
 
@@ -204,10 +196,8 @@ async def seed_data():
             db.add_all(generated_assets)
             await db.flush()
 
-            # Identifiers for Random Assets
             identifiers = []
             for asset in generated_assets:
-                # Pastikan identifier juga unik (pakai SKU yg sudah unik)
                 identifiers.append(AssetIdentifier(asset_id=asset.id, type=AssetIdentifierType.barcode, identifier=asset.sku))
             db.add_all(identifiers)
             await db.flush()
@@ -308,14 +298,13 @@ async def seed_data():
             await db.flush()
 
             # ------------------------------------------------------------------
-            # 9. SHIPMENTS (FIXED DUPLICATE ISSUE)
+            # 9. SHIPMENTS
             # ------------------------------------------------------------------
             print(f"🚢 [9/14] Creating {TOTAL_SHIPMENTS} Shipment Headers...")
             shipments = []
             for i in range(TOTAL_SHIPMENTS):
                 d_created = random_date(datetime.now()-timedelta(days=60), datetime.now())
                 
-                # FIX: Sequential Header ID
                 header_seq = 1000 + i
                 h_id = f"SH-{d_created.strftime('%y%m')}-{header_seq}"
                 
@@ -339,7 +328,7 @@ async def seed_data():
             for i in range(30):
                 target_asset = generated_assets[i]
                 pi = PickingInstruction(
-                    instruction_code=f"PK-INST-{100+i}", # Sequential ID
+                    instruction_code=f"PK-INST-{100+i}", 
                     picking_line_id=pick_line.id,
                     part_number=target_asset.sku,
                     part_name=target_asset.name,
@@ -384,21 +373,31 @@ async def seed_data():
             db.add_all(txs)
 
             # ------------------------------------------------------------------
-            # 13. KPIs
+            # 13. KPIs & SIMULATION RUNS (UPDATED: USING SIMULATION RUN LOG)
             # ------------------------------------------------------------------
-            print("📊 [13/14] Generating KPI Data...")
+            print("📊 [13/14] Generating KPI Data (New History Format)...")
             runs = []
             curr_d = datetime.now() - timedelta(days=TOTAL_KPI_DAYS)
+            
+            # Kita hubungkan log ke arrangement yang kita buat tadi
             for i in range(TOTAL_KPI_DAYS):
-                runs.append(SimulationRun(
-                    user_id=admin.id,
-                    mode=SimulationMode.packing,
-                    efficiency_score=random.uniform(75, 98),
-                    weight_balance_score=random.uniform(60, 90),
-                    duration_seconds=random.uniform(2.0, 10.0),
+                status_run = "Success" if i % 5 != 0 else "Partial Warning"
+                
+                # ✅ MENGGUNAKAN SimulationRunLog (Model Baru)
+                log_entry = SimulationRunLog(
+                    arrangement_id=arrangement.id,
+                    triggered_by="System Seeder",
+                    status=status_run,
+                    total_items=100,
+                    success_items=90 if status_run == "Partial Warning" else 100,
+                    failed_items=10 if status_run == "Partial Warning" else 0,
+                    execution_time_ms=random.uniform(500, 2500),
+                    log_message="Auto-generated by seeder",
                     created_at=curr_d
-                ))
+                )
+                runs.append(log_entry)
                 curr_d += timedelta(days=1)
+            
             db.add_all(runs)
 
             # ------------------------------------------------------------------

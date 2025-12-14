@@ -168,7 +168,7 @@ export const api = {
     jsonFetch(`/shipment-headers/generate/${arrangementId}`, "POST"),
 
   // --- HISTORY LOGS ---
-  getSimulationRuns: () => jsonFetch("/simulation-3d/"),
+  getSimulationRuns: () => jsonFetch("/simulation-3d/logs/history"),
 
   // --- ITEM MAPPINGS (HISTORY) ---
   getItemMappings: (search = "") =>

@@ -224,52 +224,22 @@ class AssetLocation(Base):
     source = Column(String(100), default="system")
     middleware_id = Column(PG_UUID(as_uuid=True), ForeignKey("middleware_devices.id"), nullable=True)
 
-# ================= SIMULATION ENGINE ===================
-class SimulationSession(Base):
-    __tablename__ = "simulation_sessions"
+# ================= SIMULATION HISTORY ===================
+class SimulationRunLog(Base):
+    __tablename__ = "simulation_run_logs"
     id = Column(PG_UUID(as_uuid=True), primary_key=True, default=func.gen_random_uuid())
-    container_id = Column(PG_UUID(as_uuid=True), ForeignKey("containers.id"), nullable=True)
-    created_by = Column(PG_UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
-    created_at = Column(DateTime(timezone=True), default=func.now())
-    status = Column(String(50), default="draft")
-
-class SimulationRun(Base):
-    __tablename__ = "simulation_runs"
-    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=func.gen_random_uuid())
-    user_id = Column(PG_UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
-    mode = Column(Enum(SimulationMode), default=SimulationMode.packing)
-    efficiency_score = Column(Float)
-    weight_balance_score = Column(Float)
-    duration_seconds = Column(Float)
-    result_snapshot = Column(JSONB)
+    arrangement_id = Column(PG_UUID(as_uuid=True), ForeignKey("container_arrangements.id"), nullable=False)
+    triggered_by = Column(String(100), default="System") 
+    status = Column(String(50)) # "Success", "Partial Warning", "Failed"
+    total_items = Column(Integer, default=0)
+    success_items = Column(Integer, default=0)
+    failed_items = Column(Integer, default=0)
+    execution_time_ms = Column(Float, default=0.0)
+    log_message = Column(Text, nullable=True) 
     created_at = Column(DateTime(timezone=True), default=func.now())
 
-class SimulationItem(Base):
-    __tablename__ = "simulation_items"
-    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=func.gen_random_uuid())
-    session_id = Column(PG_UUID(as_uuid=True), ForeignKey("simulation_sessions.id"), nullable=False)
-    asset_id = Column(PG_UUID(as_uuid=True), ForeignKey("assets.id"), nullable=True)
-    length = Column(Float, nullable=False)
-    width = Column(Float, nullable=False)
-    height = Column(Float, nullable=False)
-    weight = Column(Float, nullable=True)
-    rotation_allowed = Column(Boolean, default=True)
-    meta_data = Column(JSONB, default={})
-    created_at = Column(DateTime(timezone=True), default=func.now())
-
-class SimulationResult(Base):
-    __tablename__ = "simulation_results"
-    id = Column(PG_UUID(as_uuid=True), primary_key=True, default=func.gen_random_uuid())
-    session_id = Column(PG_UUID(as_uuid=True), ForeignKey("simulation_sessions.id"), nullable=False)
-    item_id = Column(PG_UUID(as_uuid=True), ForeignKey("simulation_items.id"), nullable=False)
-    x = Column(Float, nullable=False)
-    y = Column(Float, nullable=False)
-    z = Column(Float, nullable=False)
-    rot_x = Column(Float, default=0)
-    rot_y = Column(Float, default=0)
-    rot_z = Column(Float, default=0)
-    layer = Column(Integer, default=0)
-    timestamp = Column(DateTime(timezone=True), default=func.now())
+    # Relasi
+    arrangement = relationship("ContainerArrangement")
 
 # ================= MIDDLEWARE ===================
 class MiddlewareDevice(Base):

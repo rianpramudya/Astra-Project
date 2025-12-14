@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 # Import modul API
 from app.api import (
-    assets, containers, simulation, auth, kpi, boxes, 
+    assets, containers, auth, kpi, boxes, 
     segment_patterns, packing_status, picking_status, 
     simulation_3d, container_3d, shipment_headers, 
     item_mapping, picking_instruction, packing_instruction
@@ -65,7 +65,6 @@ app.include_router(boxes.router, prefix="/api/boxes", tags=["Boxes"])
 app.include_router(segment_patterns.router, prefix="/api/segment-patterns", tags=["Segment Config"]) 
 
 # --- Simulation & 3D ---
-app.include_router(simulation.router, prefix="/api/simulation", tags=["Simulation"]) 
 app.include_router(simulation_3d.router, prefix="/api/simulation-3d", tags=["3D Simulation"])
 app.include_router(container_3d.router, prefix="/api/container-3d", tags=["Container 3D"])
 

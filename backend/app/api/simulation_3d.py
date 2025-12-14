@@ -8,6 +8,8 @@ from sqlalchemy.orm import selectinload
 from typing import List
 from uuid import UUID, uuid4
 from pydantic import BaseModel
+from datetime import datetime
+import json
 
 from app.database.db import get_db_session
 from app.models.models import (
@@ -16,14 +18,14 @@ from app.models.models import (
     ItemMapping, 
     Asset,
     ContainerSimulationPart,
-    ContainerBoxPlacement, # ✅ PENTING: Untuk 3D View
-    Container,             # ✅ PENTING: Untuk ambil dimensi
-    Segment                # ✅ PENTING: Untuk mapping segment
+    ContainerBoxPlacement,
+    Container,
+    Segment,
+    SimulationRunLog # ✅ MODEL BARU (Pastikan sudah ada di models.py)
 )
 from app.schemas.simulation_3d import ArrangementCreate, ArrangementRead
 
 router = APIRouter()
-
 
 # ==========================================
 # --- 1. CREATE NEW ARRANGEMENT (POST) ---
@@ -41,18 +43,13 @@ async def create_arrangement(payload: ArrangementCreate, db: AsyncSession = Depe
 
     # 2. Buat Items & Parts
     for item_data in payload.items:
-        # Pisahkan data parts dari data item
         item_dict = item_data.model_dump()
-        parts_data = item_dict.pop("simulation_parts", []) # ✅ Ambil parts
+        parts_data = item_dict.pop("simulation_parts", [])
         
-        new_item = ContainerItem(
-            arrangement_id=new_arr.id,
-            **item_dict 
-        )
+        new_item = ContainerItem(arrangement_id=new_arr.id, **item_dict)
         db.add(new_item)
-        await db.flush() # Butuh ID item untuk parts
+        await db.flush()
         
-        # ✅ Simpan Parts
         for part in parts_data:
             new_part = ContainerSimulationPart(
                 container_item_id=new_item.id,
@@ -76,13 +73,11 @@ async def list_arrangements(db: AsyncSession = Depends(get_db_session)):
     query = select(ContainerArrangement).order_by(ContainerArrangement.created_at.desc()).options(
         selectinload(ContainerArrangement.items).selectinload(ContainerItem.container),
         selectinload(ContainerArrangement.items).selectinload(ContainerItem.pattern),
-        # ✅ Load simulation_parts relationship agar tidak error lazy load
         selectinload(ContainerArrangement.items).selectinload(ContainerItem.simulation_parts).selectinload(ContainerSimulationPart.asset)
     )
     result = await db.execute(query)
     arrs = result.scalars().all()
     
-    # Inject Display Names manually
     for arr in arrs:
         for item in arr.items:
             item.container_code = item.container.code if item.container else None
@@ -118,10 +113,7 @@ async def update_arrangement(arrangement_id: UUID, payload: ArrangementCreate, d
     existing_arr.total_containers = len(payload.items)
     existing_arr.total_destinations = len(set([i.destination for i in payload.items]))
 
-    # Hapus Items Lama (Cascade delete akan menghapus parts juga jika dikonfigurasi di models)
-    # Jika tidak cascade, manual delete parts dulu
-    
-    # Ambil semua item ID lama untuk hapus parts
+    # Hapus Items Lama
     old_items_query = select(ContainerItem.id).where(ContainerItem.arrangement_id == arrangement_id)
     old_items_res = await db.execute(old_items_query)
     old_item_ids = old_items_res.scalars().all()
@@ -131,19 +123,15 @@ async def update_arrangement(arrangement_id: UUID, payload: ArrangementCreate, d
     
     await db.execute(delete(ContainerItem).where(ContainerItem.arrangement_id == arrangement_id))
     
-    # Masukkan Items Baru + Parts
+    # Masukkan Items Baru
     for item_data in payload.items:
         item_dict = item_data.model_dump()
-        parts_data = item_dict.pop("simulation_parts", []) # ✅ Ambil parts
+        parts_data = item_dict.pop("simulation_parts", [])
         
-        new_item = ContainerItem(
-            arrangement_id=arrangement_id,
-            **item_dict 
-        )
+        new_item = ContainerItem(arrangement_id=arrangement_id, **item_dict)
         db.add(new_item)
         await db.flush()
         
-        # ✅ Simpan Parts
         for part in parts_data:
             new_part = ContainerSimulationPart(
                 container_item_id=new_item.id,
@@ -164,7 +152,6 @@ async def update_arrangement(arrangement_id: UUID, payload: ArrangementCreate, d
 # ==========================================
 @router.delete("/{arrangement_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_arrangement(arrangement_id: UUID, db: AsyncSession = Depends(get_db_session)):
-    # 1. Cek Data
     query = select(ContainerArrangement).where(ContainerArrangement.id == arrangement_id).options(
         selectinload(ContainerArrangement.items)
     )
@@ -174,27 +161,24 @@ async def delete_arrangement(arrangement_id: UUID, db: AsyncSession = Depends(ge
     if not existing_arr:
         raise HTTPException(status_code=404, detail="Plan not found")
     
-    # 2. Hapus Data Relasi & Hasil Simulasi (Box Placements)
-    # Kita harus mencari container mana yang dipakai oleh plan ini untuk membersihkan hasil 3D-nya
+    # Hapus Data Relasi & Hasil Simulasi
     for item in existing_arr.items:
         if item.container_id:
-            # Hapus box placement yang terkait dengan container ini
-            # (Opsional: Jika ingin strict, bisa filter berdasarkan session/run, 
-            # tapi untuk saat ini logicnya 1 container = 1 active plan simulation)
             await db.execute(delete(ContainerBoxPlacement).where(ContainerBoxPlacement.container_id == item.container_id))
 
-    # Hapus Items (Cascade akan menghapus parts, tapi ItemMapping perlu manual jika tidak cascade di DB)
     await db.execute(delete(ContainerItem).where(ContainerItem.arrangement_id == arrangement_id))
     await db.execute(delete(ItemMapping).where(ItemMapping.arrangement_id == arrangement_id))
+    
+    # Hapus juga log history terkait plan ini (Agar bersih)
+    await db.execute(delete(SimulationRunLog).where(SimulationRunLog.arrangement_id == arrangement_id))
 
-    # 3. Hapus Parent
     await db.delete(existing_arr)
     await db.commit()
     return None
 
 
 # ==========================================
-# --- 6. RUN SIMULATION (SMART SEGMENT STACKING + WARNING) ---
+# --- 6. RUN SIMULATION & SAVE LOG ---
 # ==========================================
 
 class SimulationItemInput(BaseModel):
@@ -210,6 +194,8 @@ async def run_simulation_logic(
     payload: SimulationInput, 
     db: AsyncSession = Depends(get_db_session)
 ):
+    start_time = datetime.now() # ✅ Mulai timer
+
     # 1. Ambil Data
     query = select(ContainerArrangement).where(ContainerArrangement.id == arrangement_id).options(
         selectinload(ContainerArrangement.items).selectinload(ContainerItem.container),
@@ -247,10 +233,10 @@ async def run_simulation_logic(
         if 'A' <= char <= 'Z': return ord(char) - ord('A')
         return 0
 
-    # 4. Grouping Parts & DETEKSI SEGMEN TERPAKAI
+    # 4. Grouping Parts
     db_parts = container_item.simulation_parts
     parts_by_segment = {}
-    used_segments_indices = set() # ✅ Lacak segmen mana yang sudah di-booking user
+    used_segments_indices = set()
     
     for part in db_parts:
         seg_idx = get_segment_index(part.target_segment)
@@ -258,7 +244,7 @@ async def run_simulation_logic(
         
         if seg_idx not in parts_by_segment: parts_by_segment[seg_idx] = []
         parts_by_segment[seg_idx].append(part)
-        used_segments_indices.add(seg_idx) # Tandai segmen ini "Terisi"
+        used_segments_indices.add(seg_idx)
 
     # 5. Reset Placement
     await db.execute(delete(ContainerBoxPlacement).where(ContainerBoxPlacement.container_id == physical_container_id))
@@ -296,9 +282,7 @@ async def run_simulation_logic(
                     curr_z = 0
                     curr_x += asset.length
                 
-                # Limit Fisik Container
-                if curr_x + asset.length > CONT_L:
-                    break 
+                if curr_x + asset.length > CONT_L: break 
                 
                 placement = ContainerBoxPlacement(
                     container_id=physical_container_id,
@@ -315,29 +299,26 @@ async def run_simulation_logic(
                 db.add(placement)
                 total_processed += 1
                 loaded_count += 1
-                
                 curr_z += asset.width
                 global_max_x = max(global_max_x, curr_x + asset.length)
 
-            # ✅ LOGIKA WARNING CERDAS (AI Suggestion)
             if loaded_count < qty:
                 failed_qty = qty - loaded_count
                 
-                # Cari Segmen Kosong (yang belum dibooking user & areanya belum dimakan overflow)
+                # Cari Segmen Kosong untuk rekomendasi
                 empty_seg_names = []
                 for i in range(num_segments):
                     seg_start = i * segment_length
-                    # Syarat kosong: Tidak ada di 'used_segments' DAN posisinya masih aman (di belakang global_max_x)
-                    if i not in used_segments_indices and seg_start >= (global_max_x - 10): # toleransi 10cm
-                        empty_seg_names.append(chr(65+i)) # Index 0 -> "A"
+                    if i not in used_segments_indices and seg_start >= (global_max_x - 10):
+                        empty_seg_names.append(chr(65+i))
                 
                 recommendation = ""
                 if empty_seg_names:
                     recommendation = f"Split remaining {failed_qty} pcs to empty Segment: {', '.join(empty_seg_names)}"
                 elif failed_qty == qty:
-                    recommendation = "Container completely full. Remove other items first."
+                    recommendation = "Container completely full."
                 else:
-                    recommendation = f"Reduce quantity to {loaded_count}. No contiguous space left."
+                    recommendation = f"Reduce quantity to {loaded_count}."
 
                 skipped_items.append({
                     "part_name": asset.name,
@@ -345,12 +326,32 @@ async def run_simulation_logic(
                     "requested_qty": qty,
                     "loaded_qty": loaded_count,
                     "failed_qty": failed_qty,
-                    "recommendation": recommendation # ✅ Kirim pesan ini ke frontend
+                    "recommendation": recommendation
                 })
 
         global_max_x += 5.0 
 
-    await db.commit()
+    # ✅ 7. SIMPAN LOG HISTORY (Logic Baru)
+    end_time = datetime.now()
+    duration = (end_time - start_time).total_seconds() * 1000 # ms
+
+    run_status = "Success"
+    if len(skipped_items) > 0:
+        run_status = "Partial Warning"
+    
+    new_log = SimulationRunLog(
+        arrangement_id=arrangement_id,
+        triggered_by="Super Admin",
+        status=run_status,
+        total_items=total_processed + sum(item['failed_qty'] for item in skipped_items),
+        success_items=total_processed,
+        failed_items=sum(item['failed_qty'] for item in skipped_items),
+        execution_time_ms=duration,
+        log_message=json.dumps(skipped_items) if skipped_items else "All items loaded successfully."
+    )
+    db.add(new_log)
+
+    await db.commit() # Commit Placement + Log
     
     return {
         "message": "Simulation completed.",
@@ -362,7 +363,47 @@ async def run_simulation_logic(
 
 
 # ==========================================
-# ✅ 7. PART ASSIGNMENT ENDPOINTS
+# ✅ 8. NEW ENDPOINT: GET SIMULATION HISTORY LOGS
+# ==========================================
+
+class SimulationLogRead(BaseModel):
+    id: UUID
+    arrangement_name: str
+    timestamp: datetime
+    status: str
+    total_items: int
+    success_items: int
+    failed_items: int
+    execution_time: float
+    
+    class Config:
+        from_attributes = True
+
+@router.get("/logs/history", response_model=List[SimulationLogRead])
+async def get_simulation_history(db: AsyncSession = Depends(get_db_session)):
+    query = select(SimulationRunLog).order_by(SimulationRunLog.created_at.desc()).options(
+        selectinload(SimulationRunLog.arrangement)
+    )
+    result = await db.execute(query)
+    logs = result.scalars().all()
+    
+    response = []
+    for log in logs:
+        response.append({
+            "id": log.id,
+            "arrangement_name": log.arrangement.name if log.arrangement else "Unknown Plan",
+            "timestamp": log.created_at,
+            "status": log.status,
+            "total_items": log.total_items,
+            "success_items": log.success_items,
+            "failed_items": log.failed_items,
+            "execution_time": log.execution_time_ms
+        })
+    return response
+
+
+# ==========================================
+# ✅ PART ASSIGNMENT ENDPOINTS
 # ==========================================
 
 class SimulationPartCreate(BaseModel):
@@ -370,11 +411,6 @@ class SimulationPartCreate(BaseModel):
     target_segment: str = "A"
     quantity: int = 1
     priority: int = 0
-
-class SimulationPartUpdate(BaseModel):
-    target_segment: str | None = None
-    quantity: int | None = None
-    priority: int | None = None
 
 class SimulationPartRead(BaseModel):
     id: UUID
@@ -386,30 +422,15 @@ class SimulationPartRead(BaseModel):
     asset_tag: str | None = None
     asset_name: str | None = None
     asset_dimensions: str | None = None
-    
     class Config:
         from_attributes = True
 
-
 @router.post("/items/{item_id}/parts", response_model=SimulationPartRead, status_code=status.HTTP_201_CREATED)
-async def add_part_to_container_item(
-    item_id: UUID,
-    payload: SimulationPartCreate,
-    db: AsyncSession = Depends(get_db_session)
-):
-    item_query = select(ContainerItem).where(ContainerItem.id == item_id)
-    item_result = await db.execute(item_query)
-    item = item_result.scalar_one_or_none()
-    
-    if not item:
-        raise HTTPException(status_code=404, detail="Container item not found")
-    
-    asset_query = select(Asset).where(Asset.id == payload.asset_id)
-    asset_result = await db.execute(asset_query)
-    asset = asset_result.scalar_one_or_none()
-    
-    if not asset:
-        raise HTTPException(status_code=404, detail="Asset/Part not found")
+async def add_part_to_container_item(item_id: UUID, payload: SimulationPartCreate, db: AsyncSession = Depends(get_db_session)):
+    item = await db.get(ContainerItem, item_id)
+    if not item: raise HTTPException(404, "Container item not found")
+    asset = await db.get(Asset, payload.asset_id)
+    if not asset: raise HTTPException(404, "Asset not found")
     
     new_part = ContainerSimulationPart(
         container_item_id=item_id,
@@ -419,67 +440,35 @@ async def add_part_to_container_item(
         priority=payload.priority,
         meta_data={"added_by": "manual"}
     )
-    
     db.add(new_part)
     await db.commit()
     await db.refresh(new_part)
-    
     return SimulationPartRead(
-        id=new_part.id,
-        container_item_id=new_part.container_item_id,
-        asset_id=new_part.asset_id,
-        target_segment=new_part.target_segment,
-        quantity=new_part.quantity,
-        priority=new_part.priority,
-        asset_tag=asset.asset_tag,
-        asset_name=asset.name,
-        asset_dimensions=f"{asset.length}x{asset.width}x{asset.height}"
+        id=new_part.id, container_item_id=new_part.container_item_id, asset_id=new_part.asset_id,
+        target_segment=new_part.target_segment, quantity=new_part.quantity, priority=new_part.priority,
+        asset_tag=asset.asset_tag, asset_name=asset.name, asset_dimensions=f"{asset.length}x{asset.width}x{asset.height}"
     )
-
 
 @router.get("/items/{item_id}/parts", response_model=List[SimulationPartRead])
 async def get_parts_in_container_item(item_id: UUID, db: AsyncSession = Depends(get_db_session)):
-    query = select(ContainerSimulationPart).where(
-        ContainerSimulationPart.container_item_id == item_id
-    ).options(selectinload(ContainerSimulationPart.asset))
-    
+    query = select(ContainerSimulationPart).where(ContainerSimulationPart.container_item_id == item_id).options(selectinload(ContainerSimulationPart.asset))
     result = await db.execute(query)
     parts = result.scalars().all()
-    
-    parts_read = []
-    for part in parts:
-        asset = part.asset
-        parts_read.append(SimulationPartRead(
-            id=part.id,
-            container_item_id=part.container_item_id,
-            asset_id=part.asset_id,
-            target_segment=part.target_segment,
-            quantity=part.quantity,
-            priority=part.priority,
-            asset_tag=asset.asset_tag if asset else None,
-            asset_name=asset.name if asset else None,
-            asset_dimensions=f"{asset.length}x{asset.width}x{asset.height}" if asset else None
-        ))
-    return parts_read
-
+    return [SimulationPartRead(
+        id=p.id, container_item_id=p.container_item_id, asset_id=p.asset_id,
+        target_segment=p.target_segment, quantity=p.quantity, priority=p.priority,
+        asset_tag=p.asset.asset_tag if p.asset else None, asset_name=p.asset.name if p.asset else None,
+        asset_dimensions=f"{p.asset.length}x{p.asset.width}x{p.asset.height}" if p.asset else None
+    ) for p in parts]
 
 @router.delete("/parts/{part_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_part_assignment(part_id: UUID, db: AsyncSession = Depends(get_db_session)):
-    query = select(ContainerSimulationPart).where(ContainerSimulationPart.id == part_id)
-    result = await db.execute(query)
-    part = result.scalar_one_or_none()
-    
-    if not part:
-        raise HTTPException(status_code=404, detail="Part assignment not found")
-    
+    part = await db.get(ContainerSimulationPart, part_id)
+    if not part: raise HTTPException(404, "Part not found")
     await db.delete(part)
     await db.commit()
     return None
 
-
-# ==========================================
-# --- HELPER FUNCTION ---
-# ==========================================
 async def get_arrangement_by_id(arr_id: UUID, db: AsyncSession):
     query = select(ContainerArrangement).where(ContainerArrangement.id == arr_id).options(
         selectinload(ContainerArrangement.items).selectinload(ContainerItem.container),
