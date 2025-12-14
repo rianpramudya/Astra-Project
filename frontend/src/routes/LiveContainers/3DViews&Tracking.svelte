@@ -8,6 +8,7 @@
     Info,
     Plus, // ✅ TAMBAHAN
     Trash2, // ✅ TAMBAHAN
+    Layout,
   } from "lucide-svelte";
   import { slide } from "svelte/transition";
 
@@ -25,6 +26,9 @@
   let viewData = null;
   let isLoading = false;
   let errorMessage = "";
+
+  // ✅✅✅ TAMBAHKAN DI SINI (BARIS BARU) ✅✅✅
+  let patternName = "";
 
   // State for Accordion
   let expandedSegments = {};
@@ -177,24 +181,37 @@
 
   async function selectContainer(container) {
     if (!container) return;
+    
+    // Reset state saat ganti container
     selectedContainer = container;
     viewData = null;
     isLoading = true;
     errorMessage = "";
     expandedSegments = {};
+    
+    // ✅ TAMBAHAN: Reset pattern name agar tidak nyangkut data lama
+    patternName = ""; 
 
     try {
+      // Panggil API Backend
       const data = await api.getContainer3DView(container.id);
       viewData = data;
 
-      // Debug boundaries
+      // ✅ TAMBAHAN: Ambil pattern_name dari response backend
+      // Backend mengirim structure: { container: { ..., pattern_name: "..." }, ... }
+      patternName = data.container.pattern_name || "No Pattern Assigned";
+
+      // Debug boundaries (Cek apakah box keluar dari container)
       debugContainerBounds(data);
 
+      // Auto-expand segmen pertama jika ada
       if (data.segments && data.segments.length > 0) {
         expandedSegments[data.segments[0].id] = true;
       }
 
+      // Render ulang 3D Scene
       if (scene) update3DScene(data);
+      
     } catch (e) {
       console.error("3D VIEW ERROR:", e);
       errorMessage = e.message || "Failed to load 3D view";
@@ -560,6 +577,20 @@
             class="h-full bg-gradient-to-r from-blue-600 to-blue-400 transition-all duration-1000 ease-out shadow-[0_0_10px_rgba(59,130,246,0.4)]"
             style="width: {viewData?.utilization || 0}%"
           ></div>
+        </div>
+      </div>
+
+      <div class="px-1 -mt-2">
+        <div
+          class="text-[10px] text-gray-500 uppercase font-bold tracking-widest mb-1"
+        >
+          Active Pattern
+        </div>
+        <div
+          class="text-sm font-bold text-blue-400 font-mono flex items-center gap-2 bg-[#1e1e2d] p-3 rounded-xl border border-gray-800/50"
+        >
+          <Layout size={16} />
+          <span>{patternName || "Loading..."}</span>
         </div>
       </div>
 

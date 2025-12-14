@@ -165,14 +165,25 @@ async def update_arrangement(arrangement_id: UUID, payload: ArrangementCreate, d
 @router.delete("/{arrangement_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_arrangement(arrangement_id: UUID, db: AsyncSession = Depends(get_db_session)):
     # 1. Cek Data
-    query = select(ContainerArrangement).where(ContainerArrangement.id == arrangement_id)
+    query = select(ContainerArrangement).where(ContainerArrangement.id == arrangement_id).options(
+        selectinload(ContainerArrangement.items)
+    )
     result = await db.execute(query)
     existing_arr = result.scalars().first()
     
     if not existing_arr:
         raise HTTPException(status_code=404, detail="Plan not found")
     
-    # 2. Hapus Data Relasi
+    # 2. Hapus Data Relasi & Hasil Simulasi (Box Placements)
+    # Kita harus mencari container mana yang dipakai oleh plan ini untuk membersihkan hasil 3D-nya
+    for item in existing_arr.items:
+        if item.container_id:
+            # Hapus box placement yang terkait dengan container ini
+            # (Opsional: Jika ingin strict, bisa filter berdasarkan session/run, 
+            # tapi untuk saat ini logicnya 1 container = 1 active plan simulation)
+            await db.execute(delete(ContainerBoxPlacement).where(ContainerBoxPlacement.container_id == item.container_id))
+
+    # Hapus Items (Cascade akan menghapus parts, tapi ItemMapping perlu manual jika tidak cascade di DB)
     await db.execute(delete(ContainerItem).where(ContainerItem.arrangement_id == arrangement_id))
     await db.execute(delete(ItemMapping).where(ItemMapping.arrangement_id == arrangement_id))
 

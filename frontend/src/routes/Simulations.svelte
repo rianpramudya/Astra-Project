@@ -304,7 +304,9 @@
     }
   }
 
-  // ✅ TAMBAHKAN FUNGSI INI AGAR TOMBOL PLAY BERFUNGSI
+  // ==========================================
+  // 1. FUNGSI HANDLE RUN SIMULATION (PLAY BUTTON)
+  // ==========================================
   async function handleRunSimulation(arrangementId, item) {
     if (
       !confirm(
@@ -318,7 +320,7 @@
 
       // 1. Cek apakah parts sudah ada di cache (itemParts)
       let parts = itemParts[item.id];
-      
+
       // Jika belum ada di cache, fetch dari API
       if (!parts) {
         parts = await api.getPartsInContainerItem(item.id);
@@ -342,10 +344,13 @@
       };
 
       // 3. Panggil API Run
-      const res = await api.runSimulationLogic(arrangementId, simulationPayload);
-      
+      // Pastikan api.js runSimulationLogic sudah diperbaiki (tidak double wrap items)
+      const res = await api.runSimulationLogic(
+        arrangementId,
+        simulationPayload
+      );
+
       alert(res.message || "Simulation complete! Check 3D View.");
-      
     } catch (e) {
       console.error(e);
       alert("Simulation failed: " + e.message);
@@ -354,6 +359,9 @@
     }
   }
 
+  // ==========================================
+  // 2. FUNGSI HANDLE SUBMIT (SAVE / EDIT)
+  // ==========================================
   async function handleSubmit() {
     // 1. Validasi Input Utama
     if (!formData.destination || !formData.renban_no) {
@@ -366,8 +374,7 @@
       (i) => i.part_id && i.quantity > 0
     );
 
-    // 3. Mapping data agar sesuai dengan Schema Backend (simulation_parts)
-    // Backend mengharapkan field: asset_id, target_segment, quantity, priority
+    // 3. Mapping data agar sesuai dengan Schema Backend
     const mappedParts = validSimulationItems.map((item) => ({
       asset_id: item.part_id,
       target_segment: item.target_segment || "A",
@@ -376,8 +383,11 @@
     }));
 
     // 4. Gabungkan data Form dengan Simulation Parts
+    // ✅ FIX: Mengubah string kosong "" menjadi null agar UUID valid
     const itemPayload = {
       ...formData,
+      container_id: formData.container_id || null, // Perbaikan di sini
+      pattern_id: formData.pattern_id || null,     // Perbaikan di sini
       simulation_parts: mappedParts,
     };
 
@@ -386,7 +396,7 @@
       // 5. Bungkus dalam payload utama Arrangement
       const payload = {
         name: `Plan ${formData.renban_no}`,
-        items: [itemPayload], // Perhatikan: items berisi object yang sudah ada simulation_parts
+        items: [itemPayload],
       };
 
       let targetId = editingId;
@@ -400,8 +410,7 @@
         if (res && res.id) targetId = res.id;
       }
 
-      // 7. Auto-Run Simulation (Opsional: Agar posisi 3D langsung terhitung)
-      // Jika ingin manual klik tombol Play nanti, blok if ini bisa dihapus/dikomentari
+      // 7. Auto-Run Simulation (Opsional)
       if (validSimulationItems.length > 0 && targetId) {
         const simulationPayload = {
           items: validSimulationItems.map((p) => ({
@@ -409,7 +418,6 @@
             quantity: p.quantity,
           })),
         };
-        // Panggil endpoint /run untuk kalkulasi posisi box X,Y,Z
         await api.runSimulationLogic(targetId, simulationPayload);
       }
 
@@ -588,14 +596,14 @@
                         : "secondary"}
                       on:click={() => toggleExpandItem(item.id)}
                     />
-                    
+
                     <Button
                       icon={Edit2}
                       size="sm"
                       variant="secondary"
                       on:click={() => handleEdit(item)}
                     />
-                    
+
                     <Button
                       icon={Trash2}
                       size="sm"

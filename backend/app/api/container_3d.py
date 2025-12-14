@@ -1,8 +1,8 @@
 # backend/app/api/container_3d.py
 
-from uuid import UUID
+from uuid import UUID, uuid4
 from datetime import datetime
-from typing import Optional
+from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, or_
@@ -15,11 +15,12 @@ from app.models.models import (
     Segment, 
     ContainerBoxPlacement, 
     Asset, 
-    AssetStatus
+    AssetStatus,
+    ContainerItem,    # ✅ PENTING: Untuk cek Pattern yang dipakai
+    SegmentPattern    # ✅ PENTING: Untuk baca config segmen
 )
 
 router = APIRouter()
-
 
 # ==================== PYDANTIC SCHEMAS ====================
 
@@ -86,7 +87,7 @@ async def get_containers_for_3d(db: AsyncSession = Depends(get_db_session)):
 
 
 # =====================================================
-# ENDPOINT 2: Detail 3D View Container (dengan Boxes)
+# ENDPOINT 2: Detail 3D View (LOGIC BARU & DINAMIS)
 # =====================================================
 
 @router.get("/{container_id}")
@@ -95,48 +96,99 @@ async def get_container_3d_view(
     db: AsyncSession = Depends(get_db_session)
 ):
     """
-    API untuk 3D View: Return segments + box placements untuk render Three.js.
-    Response format sesuai kebutuhan frontend:
-    {
-      "container": { id, code, inner_length, inner_width, inner_height },
-      "container_id": "uuid",
-      "segments": [{ id, name, fill_percentage }],
-      "boxes": [{ placement_id, asset_id, segment_id, box_code, type, x, y, z, length, width, height }],
-      "utilization": 78.5
-    }
+    API untuk 3D View dengan LOGIC BARU:
+    1. Ambil ContainerItem untuk tahu Pattern apa yang dipakai.
+    2. Buat 'Virtual Segment' berdasarkan Pattern Config.
+    3. Mapping box ke segmen berdasarkan posisi X secara real-time.
     """
     # 1. Load container
-    result = await db.execute(
-        select(Container).where(Container.id == container_id)
-    )
+    result = await db.execute(select(Container).where(Container.id == container_id))
     container = result.scalar_one_or_none()
     if not container:
         raise HTTPException(404, "Container not found")
+
+    # 2. Cari Pattern via ContainerItem
+    # Kita cari Plan mana yang menggunakan container ID ini
+    item_query = select(ContainerItem).options(
+        selectinload(ContainerItem.pattern)
+    ).where(ContainerItem.container_id == container_id)
     
-    # 2. Load segments
-    seg_result = await db.execute(
-        select(Segment)
-        .where(Segment.container_id == container_id)
-        .order_by(Segment.name)
-    )
-    segments = seg_result.scalars().all()
+    item_res = await db.execute(item_query)
+    container_item = item_res.scalars().first()
     
-    # 3. Load box placements dengan relasi asset
+    # Config Default (Jika tidak ada plan/pattern)
+    active_segments_config = ["Default"]
+    pattern_name = "No Pattern Assigned"
+    
+    if container_item and container_item.pattern:
+        pattern = container_item.pattern
+        pattern_name = pattern.name
+        # Ambil config yang valid (tidak kosong, tidak "-")
+        raw_config = pattern.pattern_config # list of strings
+        if raw_config:
+            # Filter config: ambil hanya yang tidak kosong dan bukan "-"
+            active_segments_config = [c for c in raw_config if c and c.strip() != "-" and c.strip() != ""]
+        
+        # Jika setelah difilter kosong, fallback ke satu segmen full
+        if not active_segments_config:
+            active_segments_config = ["Full Container"]
+
+    # 3. Hitung Virtual Segmen
+    # Kita bagi panjang container dengan jumlah segmen aktif
+    num_segments = len(active_segments_config)
+    segment_length = container.inner_length / num_segments if num_segments > 0 else container.inner_length
+    
+    virtual_segments = []
+    for idx, name in enumerate(active_segments_config):
+        # Buat ID sementara (string) agar frontend bisa membedakan segmen
+        seg_id = f"seg-{container_id}-{idx}" 
+        
+        virtual_segments.append({
+            "id": seg_id,
+            "index": idx,
+            "name": f"{chr(65+idx)} ({name})", # Contoh: A (P1), B (M2)
+            "start_x": idx * segment_length,
+            "end_x": (idx + 1) * segment_length,
+            "used_volume": 0.0,
+            "total_volume": segment_length * container.inner_width * container.inner_height
+        })
+
+    # 4. Load Box Placements
     place_result = await db.execute(
         select(ContainerBoxPlacement)
         .options(selectinload(ContainerBoxPlacement.asset))
         .where(ContainerBoxPlacement.container_id == container_id)
-        .order_by(ContainerBoxPlacement.created_at)
+        .order_by(ContainerBoxPlacement.x)
     )
     placements = place_result.scalars().all()
     
-    # 4. Format boxes untuk frontend
-    boxes = []
+    boxes_formatted = []
+    
+    # 5. Mapping Box ke Virtual Segment (Hitung Real-time)
     for p in placements:
-        boxes.append({
-            "placement_id": str(p.id),  # ← PENTING: untuk delete/update
+        # Titik tengah box untuk menentukan posisi segmen
+        box_mid_x = p.x + (p.length / 2)
+        box_vol = p.length * p.width * p.height
+        
+        assigned_seg_id = None
+        
+        # Cek box ini jatuh di range segmen mana
+        for seg in virtual_segments:
+            if seg["start_x"] <= box_mid_x < seg["end_x"]:
+                assigned_seg_id = seg["id"]
+                seg["used_volume"] += box_vol
+                break
+        
+        # Jika box sedikit lewat batas (floating point error), masukkan ke segmen terakhir
+        if not assigned_seg_id and virtual_segments:
+            last_seg = virtual_segments[-1]
+            assigned_seg_id = last_seg["id"]
+            last_seg["used_volume"] += box_vol
+
+        boxes_formatted.append({
+            "placement_id": str(p.id),
             "asset_id": str(p.asset_id),
-            "segment_id": str(p.segment_id) if p.segment_id else None,
+            "segment_id": assigned_seg_id,
             "box_code": p.asset.asset_tag if p.asset else "Unknown",
             "type": p.asset.meta_data.get("commodity", "Unknown") if (p.asset and p.asset.meta_data) else "Unknown",
             "x": p.x, 
@@ -147,36 +199,44 @@ async def get_container_3d_view(
             "height": p.height,
             "rotation": p.rotation
         })
+
+    # 6. Format Output Segmen untuk Frontend
+    final_segments = []
+    total_used_all = 0
     
-    # 5. Hitung utilization
-    total_vol = container.inner_length * container.inner_width * container.inner_height
-    used_vol = sum([b["length"] * b["width"] * b["height"] for b in boxes])
-    utilization = (used_vol / total_vol * 100) if total_vol > 0 else 0
-    
+    for seg in virtual_segments:
+        total_used_all += seg["used_volume"]
+        fill_pct = (seg["used_volume"] / seg["total_volume"] * 100) if seg["total_volume"] > 0 else 0
+        
+        final_segments.append({
+            "id": seg["id"],
+            "name": seg["name"],
+            "fill_percentage": round(fill_pct, 1),
+            "weight_balance": 0 # Placeholder
+        })
+
+    # 7. Total Utilization Container
+    cont_vol = container.inner_length * container.inner_width * container.inner_height
+    cont_util = (total_used_all / cont_vol * 100) if cont_vol > 0 else 0
+
     return {
         "container": {
             "id": str(container.id),
             "code": container.code,
             "inner_length": container.inner_length,
             "inner_width": container.inner_width,
-            "inner_height": container.inner_height
+            "inner_height": container.inner_height,
+            "pattern_name": pattern_name # Kirim nama pattern ke frontend
         },
         "container_id": str(container.id),
-        "segments": [
-            {
-                "id": str(s.id), 
-                "name": s.name, 
-                "fill_percentage": round(s.fill_percentage, 1)
-            }
-            for s in segments
-        ],
-        "boxes": boxes,
-        "utilization": round(utilization, 1)
+        "segments": final_segments,
+        "boxes": boxes_formatted,
+        "utilization": round(cont_util, 1)
     }
 
 
 # =====================================================
-# ENDPOINT 3: CREATE - Tambah Box Manual
+# ENDPOINT 3: CREATE BOX (Manual)
 # =====================================================
 
 @router.post("/placements", status_code=201)
@@ -184,51 +244,24 @@ async def add_box_to_container(
     payload: BoxPlacementCreate,
     db: AsyncSession = Depends(get_db_session)
 ):
-    """
-    ✅ CREATE: Tambah box manual ke container
-    """
     try:
-        # Validasi container exists
-        stmt = select(Container).where(Container.id == payload.container_id)
-        result = await db.execute(stmt)
-        container = result.scalar_one_or_none()
-        if not container:
-            raise HTTPException(status_code=404, detail="Container not found")
+        # Validasi Container & Asset
+        container = await db.get(Container, payload.container_id)
+        if not container: raise HTTPException(404, "Container not found")
         
-        # Validasi asset exists
-        stmt = select(Asset).where(Asset.id == payload.asset_id)
-        result = await db.execute(stmt)
-        asset = result.scalar_one_or_none()
-        if not asset:
-            raise HTTPException(status_code=404, detail="Asset not found")
+        asset = await db.get(Asset, payload.asset_id)
+        if not asset: raise HTTPException(404, "Asset not found")
         
-        # Auto-assign segment jika tidak ada
-        segment_id = payload.segment_id
-        if not segment_id:
-            # Cari segment berdasarkan posisi X
-            stmt = select(Segment).where(
-                Segment.container_id == payload.container_id
-            ).order_by(Segment.name)
-            result = await db.execute(stmt)
-            segments = result.scalars().all()
-            
-            if segments:
-                # Hitung segment index berdasarkan posisi X
-                container_length = container.inner_length
-                segment_width = container_length / len(segments)
-                segment_index = min(int(payload.x / segment_width), len(segments) - 1)
-                segment_id = segments[segment_index].id
-        
-        # Buat placement baru
+        # Kita simpan tanpa segment_id di DB, karena segment dihitung dinamis saat GET
         new_placement = ContainerBoxPlacement(
             container_id=payload.container_id,
-            segment_id=segment_id,
+            segment_id=None, 
             asset_id=payload.asset_id,
-            x=payload.x,
-            y=payload.y,
+            x=payload.x, 
+            y=payload.y, 
             z=payload.z,
-            length=payload.length,
-            width=payload.width,
+            length=payload.length, 
+            width=payload.width, 
             height=payload.height,
             rotation=payload.rotation,
             meta_data={"manual_entry": True, "created_at": datetime.now().isoformat()}
@@ -238,21 +271,14 @@ async def add_box_to_container(
         await db.commit()
         await db.refresh(new_placement)
         
-        return {
-            "success": True,
-            "message": "Box added successfully",
-            "placement_id": str(new_placement.id)
-        }
-        
-    except HTTPException:
-        raise
+        return {"success": True, "message": "Box added", "placement_id": str(new_placement.id)}
     except Exception as e:
         await db.rollback()
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(500, str(e))
 
 
 # =====================================================
-# ENDPOINT 4: UPDATE - Edit Posisi Box
+# ENDPOINT 4: UPDATE BOX
 # =====================================================
 
 @router.put("/placements/{placement_id}")
@@ -261,133 +287,74 @@ async def update_box_position(
     payload: BoxPlacementUpdate,
     db: AsyncSession = Depends(get_db_session)
 ):
-    """
-    ✅ UPDATE: Edit posisi/rotasi box
-    """
     try:
-        stmt = select(ContainerBoxPlacement).where(ContainerBoxPlacement.id == placement_id)
-        result = await db.execute(stmt)
-        placement = result.scalar_one_or_none()
+        placement = await db.get(ContainerBoxPlacement, placement_id)
+        if not placement: raise HTTPException(404, "Placement not found")
         
-        if not placement:
-            raise HTTPException(status_code=404, detail="Placement not found")
-        
-        # Update fields yang dikirim
-        if payload.x is not None:
-            placement.x = payload.x
-        if payload.y is not None:
-            placement.y = payload.y
-        if payload.z is not None:
-            placement.z = payload.z
-        if payload.rotation is not None:
-            placement.rotation = payload.rotation
-        if payload.segment_id is not None:
-            placement.segment_id = payload.segment_id
-        
-        # Update metadata
-        current_meta = placement.meta_data or {}
-        placement.meta_data = {
-            **current_meta,
-            "last_updated": datetime.now().isoformat(),
-            "manual_edit": True
-        }
+        if payload.x is not None: placement.x = payload.x
+        if payload.y is not None: placement.y = payload.y
+        if payload.z is not None: placement.z = payload.z
+        if payload.rotation is not None: placement.rotation = payload.rotation
         
         await db.commit()
-        await db.refresh(placement)
-        
-        return {
-            "success": True,
-            "message": "Box updated successfully"
-        }
-        
-    except HTTPException:
-        raise
+        return {"success": True, "message": "Box updated"}
     except Exception as e:
         await db.rollback()
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(500, str(e))
 
 
 # =====================================================
-# ENDPOINT 5: DELETE - Hapus Box
+# ENDPOINT 5: DELETE BOX
 # =====================================================
 
 @router.delete("/placements/{placement_id}")
 async def delete_box_from_container(
-    placement_id: UUID,
+    placement_id: UUID, 
     db: AsyncSession = Depends(get_db_session)
 ):
-    """
-    ✅ DELETE: Hapus box dari container
-    """
     try:
-        stmt = select(ContainerBoxPlacement).where(ContainerBoxPlacement.id == placement_id)
-        result = await db.execute(stmt)
-        placement = result.scalar_one_or_none()
-        
-        if not placement:
-            raise HTTPException(status_code=404, detail="Placement not found")
+        placement = await db.get(ContainerBoxPlacement, placement_id)
+        if not placement: raise HTTPException(404, "Placement not found")
         
         await db.delete(placement)
         await db.commit()
-        
-        return {
-            "success": True,
-            "message": "Box deleted successfully"
-        }
-        
-    except HTTPException:
-        raise
+        return {"success": True, "message": "Box deleted"}
     except Exception as e:
         await db.rollback()
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(500, str(e))
 
 
 # =====================================================
-# ENDPOINT 6: GET Available Assets (untuk dropdown)
+# ENDPOINT 6: ASSETS AVAILABLE
 # =====================================================
 
 @router.get("/assets/available")
 async def get_available_assets(
-    skip: int = 0,
-    limit: int = 50,
-    search: Optional[str] = None,
+    skip: int = 0, 
+    limit: int = 50, 
+    search: Optional[str] = None, 
     db: AsyncSession = Depends(get_db_session)
 ):
-    """
-    ✅ GET: List asset yang bisa ditambahkan ke container
-    Query params:
-    - skip: offset pagination
-    - limit: max results
-    - search: filter by asset_tag or name
-    """
-    try:
-        stmt = select(Asset).where(Asset.status == AssetStatus.registered)
-        
-        if search:
-            stmt = stmt.where(
-                or_(
-                    Asset.asset_tag.ilike(f"%{search}%"),
-                    Asset.name.ilike(f"%{search}%")
-                )
-            )
-        
-        stmt = stmt.offset(skip).limit(limit)
-        result = await db.execute(stmt)
-        assets = result.scalars().all()
-        
-        return [
-            {
-                "id": str(a.id),
-                "asset_tag": a.asset_tag,
-                "name": a.name,
-                "length": a.length,
-                "width": a.width,
-                "height": a.height,
-                "weight": a.weight,
-                "type": a.meta_data.get("commodity", "Unknown") if a.meta_data else "Unknown"
-            }
-            for a in assets
-        ]
-        
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+    stmt = select(Asset).where(Asset.status == AssetStatus.registered)
+    if search:
+        stmt = stmt.where(or_(
+            Asset.asset_tag.ilike(f"%{search}%"),
+            Asset.name.ilike(f"%{search}%")
+        ))
+    
+    result = await db.execute(stmt.offset(skip).limit(limit))
+    assets = result.scalars().all()
+    
+    return [
+        {
+            "id": str(a.id),
+            "asset_tag": a.asset_tag,
+            "name": a.name,
+            "length": a.length, 
+            "width": a.width, 
+            "height": a.height, 
+            "weight": a.weight,
+            "type": a.meta_data.get("commodity", "Unknown") if a.meta_data else "Unknown"
+        }
+        for a in assets
+    ]

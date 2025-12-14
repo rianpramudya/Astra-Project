@@ -89,8 +89,8 @@ export const api = {
     jsonFetch(`/simulation-3d/items/${itemId}`, "DELETE"),
 
   // --- SIMULATION LOGIC ---
-  runSimulationLogic: (arrangementId, items) =>
-    jsonFetch(`/simulation-3d/${arrangementId}/run`, "POST", { items }),
+  runSimulationLogic: (arrangementId, payload) =>
+    jsonFetch(`/simulation-3d/${arrangementId}/run`, "POST", payload),
 
   // --- SIMULATION RESULTS (Legacy/Other) ---
   runSimulation: (containerId, assetIds) =>
