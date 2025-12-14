@@ -272,6 +272,8 @@
 
   async function handleEdit(item) {
     editingId = item.parentId;
+
+    // 1. Load Data Form Utama
     formData = {
       destination: item.destination,
       renban_no: item.renban_no,
@@ -283,10 +285,32 @@
       cumm: item.cumm || 0,
       container_id: item.container_id || "",
       pattern_id: item.pattern_id || "",
-      position: item.position || 0, // ✅ Tambahkan ini
+      position: item.position || 0,
     };
 
-    simulationItems = [];
+    // 2. PERBAIKAN: Load Parts yang sudah ada ke dalam Modal
+    // Backend sudah mengirim 'simulation_parts' di dalam object item
+    if (item.simulation_parts && item.simulation_parts.length > 0) {
+      simulationItems = item.simulation_parts.map((part) => ({
+        part_id: part.asset_id,
+        quantity: part.quantity,
+        target_segment: part.target_segment || "A",
+      }));
+    } else {
+      // Fallback: Cek jika data ada di variable state itemParts (yang diload saat expand row)
+      const parts = itemParts[item.id];
+      if (parts && parts.length > 0) {
+        simulationItems = parts.map((part) => ({
+          part_id: part.asset_id,
+          quantity: part.quantity,
+          target_segment: part.target_segment || "A",
+        }));
+      } else {
+        // Jika benar-benar kosong
+        simulationItems = [];
+      }
+    }
+
     showModal = true;
   }
 
