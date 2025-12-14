@@ -611,19 +611,22 @@
                     ? "text-blue-400 font-bold"
                     : "font-medium"}>Segment {s.name}</span
                 >
-                <span class="font-mono font-bold {s.fill_percentage > 100 ? 'text-red-500' : 'text-white'}"
-                  >{s.fill_percentage.toFixed(1)}%</span
+                <span
+                  class="font-mono font-bold {s.fill_percentage > 100
+                    ? 'text-red-500'
+                    : 'text-white'}">{s.fill_percentage.toFixed(1)}%</span
                 >
               </div>
               <div
                 class="w-full h-1.5 bg-gray-800 rounded-full overflow-hidden"
               >
                 <div
-                  class="h-full transition-all duration-500 {
-                    s.fill_percentage > 100 
-                      ? 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.5)]' 
-                      : (expandedSegments[s.id] ? 'bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.5)]' : 'bg-gray-600')
-                  } group-hover:bg-opacity-80"
+                  class="h-full transition-all duration-500 {s.fill_percentage >
+                  100
+                    ? 'bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.5)]'
+                    : expandedSegments[s.id]
+                      ? 'bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.5)]'
+                      : 'bg-gray-600'} group-hover:bg-opacity-80"
                   style="width: {Math.min(s.fill_percentage, 100)}%"
                 ></div>
               </div>

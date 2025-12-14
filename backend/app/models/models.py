@@ -231,12 +231,22 @@ class SimulationRunLog(Base):
     arrangement_id = Column(PG_UUID(as_uuid=True), ForeignKey("container_arrangements.id"), nullable=False)
     triggered_by = Column(String(100), default="System") 
     status = Column(String(50)) # "Success", "Partial Warning", "Failed"
+    
+    # Metrik Item Count (Existing)
     total_items = Column(Integer, default=0)
     success_items = Column(Integer, default=0)
     failed_items = Column(Integer, default=0)
+    
+    # [BARU] Metrik Volume (Untuk akurasi chart Utilization di Dashboard)
+    used_volume_m3 = Column(Float, default=0.0)        # Total volume barang yang berhasil masuk
+    container_volume_m3 = Column(Float, default=0.0)   # Total kapasitas volume kontainer
+    volume_utilization = Column(Float, default=0.0)    # Persentase (0-100)
+    
     execution_time_ms = Column(Float, default=0.0)
     log_message = Column(Text, nullable=True) 
-    created_at = Column(DateTime(timezone=True), default=func.now())
+    
+    # [UPDATE] Ditambahkan index=True untuk optimasi query dashboard (per range tanggal)
+    created_at = Column(DateTime(timezone=True), default=func.now(), index=True)
 
     # Relasi
     arrangement = relationship("ContainerArrangement")
@@ -269,11 +279,19 @@ class ContainerArrangement(Base):
     total_containers = Column(Integer, default=0)
     total_destinations = Column(Integer, default=0)
     created_by = Column(PG_UUID(as_uuid=True), ForeignKey("users.id"), nullable=True)
+    
+    # [BARU] Menghubungkan Arrangement dengan Shipment Header tertentu
+    shipment_header_id = Column(PG_UUID(as_uuid=True), ForeignKey("shipment_headers.id"), nullable=True)
+    
     created_at = Column(DateTime(timezone=True), default=func.now())
     updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now())
     
+    # Relasi Existing
     mappings = relationship("ItemMapping", back_populates="arrangement", cascade="all, delete-orphan")
     items = relationship("ContainerItem", back_populates="arrangement", cascade="all, delete-orphan")
+    
+    # [BARU] Relasi ORM ke ShipmentHeader (agar bisa akses: arrangement.shipment_header)
+    shipment_header = relationship("ShipmentHeader", backref="arrangements")
 
 class ContainerItem(Base):
     __tablename__ = "container_items"
@@ -312,7 +330,10 @@ class ShipmentHeader(Base):
     total_items = Column(Integer, default=0)
     total_pcs = Column(Integer, default=0)
     status = Column(String(50), default="Open")
-    created_at = Column(DateTime(timezone=True), default=func.now())
+    
+    # [MODIFIKASI] index=True ditambahkan di sini untuk mempercepat query dashboard
+    created_at = Column(DateTime(timezone=True), default=func.now(), index=True)
+    
     updated_at = Column(DateTime(timezone=True), default=func.now(), onupdate=func.now())
 
 class ItemMapping(Base):
