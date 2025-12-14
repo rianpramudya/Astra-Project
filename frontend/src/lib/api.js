@@ -68,6 +68,10 @@ export const api = {
     jsonFetch(`/segment-patterns/${id}`, "PUT", data),
   deleteSegmentPattern: (id) => jsonFetch(`/segment-patterns/${id}`, "DELETE"),
 
+  // 🔥 TAMBAHKAN FUNGSI INI 🔥
+  applyContainerPattern: (containerId, patternId) => 
+    jsonFetch(`/containers/${containerId}/apply-pattern`, "POST", { pattern_id: patternId }),
+
   // --- PICKING STATUS (MASTER DATA & MONITORING) ---
   getPickingLines: () => jsonFetch("/picking-status/"),
   createPickingLine: (data) => jsonFetch("/picking-status/", "POST", data),

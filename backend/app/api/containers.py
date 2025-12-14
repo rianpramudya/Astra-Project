@@ -8,12 +8,21 @@ from typing import List, Optional
 from uuid import UUID
 
 from app.database.db import get_db_session
-from app.models.models import Container, ContainerItem, ContainerBoxPlacement
+# Update Import Models: Menambahkan ContainerArrangement dan SegmentPattern
+from app.models.models import (
+    Container, 
+    ContainerItem, 
+    ContainerBoxPlacement, 
+    ContainerArrangement, 
+    SegmentPattern
+)
 from app.schemas.container import ContainerCreate, ContainerRead, ContainerUpdate
 
 router = APIRouter()
 
-# CREATE
+# ==============================================================================
+# 1. CREATE CONTAINER
+# ==============================================================================
 @router.post("", response_model=ContainerRead, status_code=status.HTTP_201_CREATED)
 async def create_container(payload: ContainerCreate, db: AsyncSession = Depends(get_db_session)):
     query = select(Container).where(Container.code == payload.code)
@@ -30,7 +39,9 @@ async def create_container(payload: ContainerCreate, db: AsyncSession = Depends(
         await db.rollback()
         raise HTTPException(status_code=400, detail=str(e))
 
-# READ ALL (OPTIMIZED)
+# ==============================================================================
+# 2. LIST CONTAINERS (WITH LIVE MONITORING LOGIC)
+# ==============================================================================
 @router.get("", response_model=List[ContainerRead])
 async def list_containers(
     skip: int = 0, 
@@ -50,7 +61,6 @@ async def list_containers(
         query = query.where(Container.status == status_filter)
 
     # 3. Sorting & Pagination
-    # Sorting berbeda tergantung kebutuhan
     if mode == "live":
         query = query.order_by(Container.updated_at.desc())
     else:
@@ -77,7 +87,6 @@ async def list_containers(
             boxes = res_boxes.scalars().all()
             
             # Hitung Volume (cm3 -> m3)
-            # Default ke 0 jika inner dimension null/0 untuk menghindari division by zero error
             c_len = c.inner_length or 0
             c_wid = c.inner_width or 0
             c_hgt = c.inner_height or 0
@@ -115,7 +124,9 @@ async def list_containers(
     
     return containers
 
-# READ ONE
+# ==============================================================================
+# 3. GET SINGLE CONTAINER
+# ==============================================================================
 @router.get("/{container_id}", response_model=ContainerRead)
 async def get_container(container_id: UUID, db: AsyncSession = Depends(get_db_session)):
     query = select(Container).where(Container.id == container_id)
@@ -125,7 +136,77 @@ async def get_container(container_id: UUID, db: AsyncSession = Depends(get_db_se
         raise HTTPException(status_code=404, detail="Container not found")
     return item
 
-# UPDATE
+# ==============================================================================
+# 4. APPLY PATTERN (ENDPOINT BARU - PERBAIKAN UTAMA)
+# ==============================================================================
+@router.post("/{container_id}/apply-pattern", status_code=status.HTTP_200_OK)
+async def apply_container_pattern(
+    container_id: UUID,
+    payload: dict, # Expects: {"pattern_id": "uuid..."}
+    db: AsyncSession = Depends(get_db_session)
+):
+    """
+    Endpoint untuk menerapkan Segment Pattern ke Container.
+    Jika container belum punya ContainerItem, akan dibuatkan Arrangement dummy.
+    """
+    pattern_id = payload.get("pattern_id")
+    if not pattern_id:
+        raise HTTPException(status_code=400, detail="Pattern ID is required")
+
+    # A. Cek Container
+    container = await db.get(Container, container_id)
+    if not container:
+        raise HTTPException(status_code=404, detail="Container not found")
+
+    # B. Cek Pattern
+    pattern = await db.get(SegmentPattern, pattern_id)
+    if not pattern:
+        raise HTTPException(status_code=404, detail="Pattern not found")
+
+    # C. Cek apakah Container ini sudah punya 'ContainerItem' (Link ke Pattern)
+    stmt = select(ContainerItem).where(ContainerItem.container_id == container_id).order_by(ContainerItem.created_at.desc()).limit(1)
+    result = await db.execute(stmt)
+    active_item = result.scalars().first()
+
+    if active_item:
+        # KASUS 1: Sudah ada item, kita update pattern-nya saja
+        active_item.pattern_id = pattern_id
+        await db.commit()
+        return {"message": "Pattern updated successfully", "mode": "updated"}
+    else:
+        # KASUS 2: Container ini Idle/Kosong (belum masuk plan apapun)
+        # Buatkan 'Arrangement' dummy/direct agar bisa menyimpan pattern
+        
+        # Cek apakah sudah ada Arrangement khusus "Direct Manual Assignment"
+        stmt_arr = select(ContainerArrangement).where(ContainerArrangement.name == "Direct Manual Assignment").limit(1)
+        res_arr = await db.execute(stmt_arr)
+        direct_arrangement = res_arr.scalars().first()
+
+        if not direct_arrangement:
+            direct_arrangement = ContainerArrangement(
+                name="Direct Manual Assignment",
+                total_containers=0,
+                total_destinations=1
+            )
+            db.add(direct_arrangement)
+            await db.flush() # Flush untuk generate ID
+
+        # Buat ContainerItem baru
+        new_item = ContainerItem(
+            arrangement_id=direct_arrangement.id,
+            container_id=container_id,
+            pattern_id=pattern_id,
+            destination="Manual Set",
+            renban_no="MANUAL",
+            position=1
+        )
+        db.add(new_item)
+        await db.commit()
+        return {"message": "Pattern applied (New assignment created)", "mode": "created"}
+
+# ==============================================================================
+# 5. UPDATE CONTAINER
+# ==============================================================================
 @router.put("/{container_id}", response_model=ContainerRead)
 async def update_container(container_id: UUID, payload: ContainerUpdate, db: AsyncSession = Depends(get_db_session)):
     query = select(Container).where(Container.id == container_id)
@@ -141,7 +222,9 @@ async def update_container(container_id: UUID, payload: ContainerUpdate, db: Asy
     await db.refresh(container)
     return container
 
-# DELETE
+# ==============================================================================
+# 6. DELETE CONTAINER
+# ==============================================================================
 @router.delete("/{container_id}", status_code=204)
 async def delete_container(container_id: UUID, db: AsyncSession = Depends(get_db_session)):
     query = select(Container).where(Container.id == container_id)
